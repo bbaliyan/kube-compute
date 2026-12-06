@@ -60,13 +60,33 @@ run "user_data_is_unchanged" {
   }
 
   assert {
-    condition     = sha256(proxmox_virtual_environment_file.node_init["1"].source_raw[0].data) == "5b8a29ebc666a84e36299e03befcb687f1b69f357eed59a467855afa20fdccd6"
+    condition     = sha256(proxmox_virtual_environment_file.node_init["1"].source_raw[0].data) == "aecceb40bbd849c6027546255d91f2a2b0002b010d811d1d83d5b7a5f39e68c1"
     error_message = "the second node user data must render as before: got ${try(nonsensitive(sha256(proxmox_virtual_environment_file.node_init["1"].source_raw[0].data)), "?")}"
   }
 
   assert {
-    condition     = sha256(proxmox_virtual_environment_file.node_init["2"].source_raw[0].data) == "17eedc7b29d17e4a443d481337e5b264f37c28d3a4c243bcfe97529a939ee1fe"
+    condition     = sha256(proxmox_virtual_environment_file.node_init["2"].source_raw[0].data) == "4cb1017f092ddd08bf3af8aac1059472ff23813b79335bd877994b1371c35283"
     error_message = "the third node user data must render as before: got ${try(nonsensitive(sha256(proxmox_virtual_environment_file.node_init["2"].source_raw[0].data)), "?")}"
   }
 }
 
+run "every_server_carries_the_agent_token" {
+  command = apply
+  assert {
+    condition = alltrue([
+      for k in ["0", "1", "2"] : anytrue([
+        for f in yamldecode(proxmox_virtual_environment_file.node_init[k].source_raw[0].data).write_files :
+        strcontains(base64decode(f.content), "agent-token: \"agent-token-for-the-render-test\"\n")
+        if f.path == "/etc/rancher/rke2/config.yaml"
+      ])
+    ])
+    error_message = "every control-plane node must carry the agent-token: a joined server with a different value fails after a restart"
+  }
+  assert {
+    condition = alltrue([
+      for k in ["0", "1", "2"] :
+      !strcontains(proxmox_virtual_environment_file.node_init[k].source_raw[0].data, "agent-token-for-the-render-test")
+    ])
+    error_message = "the agent token must not appear as plaintext in the cloud-init payload"
+  }
+}

@@ -6,7 +6,7 @@ Provisions the control-plane node(s) for a single-cluster RKE2 deployment on Pro
 
 This module generates its own cluster join tokens (`random_password` resources) and
 exposes them as the `cluster_token`/`cluster_agent_token` outputs. There is no separate
-cluster-facts unit to pre-generate them. `cluster_token` is consumed by this module's own
+cluster-facts unit to pre-generate them. `cluster_token` and `cluster_agent_token` are consumed by this module's own
 `node-bootstrap` calls (server-init and server-join alike). The consumer's Terragrunt
 config is meant to hand `cluster_agent_token` to `proxmox-node-pool`'s own
 `cluster_agent_token` input. There is no Terraform-level dependency between the two
@@ -17,6 +17,22 @@ Similarly, the cluster-wide firewall ipset name
 (`kube-compute-<cluster_name>-cluster`) is a plain deterministic-string
 convention computed locally from `cluster_name`, not a shared output. `proxmox-node-pool`
 computes the same formula independently to reference the cluster ipset by name.
+
+## Set the join tokens once
+
+RKE2 keeps the `server/cred/passwd` file in its datastore. It builds the file from the
+`token` and the `agent-token` of each server. If the servers disagree, or if a value changes later,
+every server fails after a restart. The log says the `server/cred/passwd` file is newer than
+the datastore. This is upstream k3s-io/k3s#14983. So every control-plane node gets both
+tokens, and you must not change either token after the cluster exists.
+
+If a cluster was built before this fix, repair it. Do these steps on one joined server at a
+time, and wait until the server is ready before the next one:
+
+1. Add `agent-token: "<agent token>"` to `/etc/rancher/rke2/config.yaml`.
+2. Move `/var/lib/rancher/rke2/server/cred/passwd` aside.
+3. Run `systemctl restart rke2-server`.
+4. Run `kubectl get node <name>` and verify that the node is `Ready`.
 
 ## Replacing the first control-plane node
 

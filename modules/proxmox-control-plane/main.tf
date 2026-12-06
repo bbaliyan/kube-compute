@@ -150,7 +150,7 @@ module "node_bootstrap" {
   node_role                       = each.key == "0" ? "server-init" : "server-join"
   control_plane_taint             = local.control_plane_taint
   cluster_token                   = random_password.server_token.result
-  cluster_agent_token             = each.key == "0" ? random_password.agent_token.result : null
+  cluster_agent_token             = random_password.agent_token.result
   registration_address            = each.key == "0" ? null : local.registration_address
   rejoin_probe_addresses          = each.key == "0" ? local.genesis_rejoin_probe_addresses : []
   extra_tls_sans                  = compact([local.wildcard_name, local.genesis_dns_name])
