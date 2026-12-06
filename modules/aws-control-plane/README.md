@@ -136,8 +136,8 @@ IP.
 
 ## Set the join tokens once
 
-RKE2 keeps the node password in its datastore. It builds the password from the `token` and
-the `agent-token` of each server. If the servers disagree, or if a value changes later,
+RKE2 keeps the `server/cred/passwd` file in its datastore. It builds the file from the
+`token` and the `agent-token` of each server. If the servers disagree, or if a value changes later,
 every server fails after a restart. The log says the `server/cred/passwd` file is newer than
 the datastore. This is upstream k3s-io/k3s#14983. So every control-plane node gets both
 tokens, and you must not change either token after the cluster exists.
@@ -148,7 +148,7 @@ time, and wait until the server is ready before the next one:
 1. Add `agent-token: "<agent token>"` to `/etc/rancher/rke2/config.yaml`.
 2. Move `/var/lib/rancher/rke2/server/cred/passwd` aside.
 3. Run `systemctl restart rke2-server`.
-4. Verify that the node is `Ready`.
+4. Run `kubectl get node <name>` and verify that the node is `Ready`.
 
 ## HA control plane (`control_plane_count` > 1)
 
