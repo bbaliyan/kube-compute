@@ -3,7 +3,7 @@
 # "service started" alone.
 READY=0
 for _ in $(seq 1 60); do
-  if $KUBECTL get node "$(hostname)" --no-headers 2>/dev/null | awk '{print $2}' | grep -qE '^Ready'; then
+  if NODE_STATUS="$($KUBECTL get node "$(hostname)" --no-headers 2>/dev/null | awk '{print $2}')" && [[ "$NODE_STATUS" == Ready* ]]; then
     READY=1
     break
   fi

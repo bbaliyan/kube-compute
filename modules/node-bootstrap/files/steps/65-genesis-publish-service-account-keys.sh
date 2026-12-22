@@ -22,7 +22,7 @@ kube_compute_served_keys_match() {
   local_kids=$(kube_compute_kids "$JWKS_FILE")
   [ -n "$local_kids" ] || return 1
   for kid in $local_kids; do
-    printf '%s\n' "$served_kids" | grep -qxF "$kid" || return 1
+    grep -qxF -- "$kid" <<<"$served_kids" || return 1
   done
 }
 
