@@ -55,7 +55,7 @@ run "user_data_is_unchanged" {
   command = apply
 
   assert {
-    condition     = sha256(proxmox_virtual_environment_file.node_init["0"].source_raw[0].data) == "b1edaa9a35a12fb688da8482f7c217b5c482904980008e7628f8d95e2c1cce52"
+    condition     = sha256(proxmox_virtual_environment_file.node_init["0"].source_raw[0].data) == "9112d8d4bbff04a1e3b7162ca53c61893a6d9150d6da4b3f64adf1df3591790f"
     error_message = "the genesis user data must render as before: got ${try(nonsensitive(sha256(proxmox_virtual_environment_file.node_init["0"].source_raw[0].data)), "?")}"
   }
 

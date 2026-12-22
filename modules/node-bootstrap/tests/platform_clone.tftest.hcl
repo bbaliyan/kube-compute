@@ -19,7 +19,7 @@ run "genesis_with_the_defaults_clones_the_pinned_ref" {
     condition = anytrue([
       for f in yamldecode(output.cloud_init_user_data).write_files :
       strcontains(base64decode(f.content), "PLATFORM_REPO_URL='https://github.com/bbaliyan/kube-platform.git'")
-      && strcontains(base64decode(f.content), "PLATFORM_REVISION='main'")
+      && strcontains(base64decode(f.content), "PLATFORM_REVISION='stable'")
       if f.path == "/opt/kube-compute/node.env"
     ])
     error_message = "node.env must carry the pinned platform repo and revision on a genesis node"
