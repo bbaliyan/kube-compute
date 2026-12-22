@@ -142,7 +142,14 @@ resource "proxmox_virtual_environment_vm" "worker" {
   lifecycle {
     # A new template reaches only new or replaced workers, so one apply never
     # rebuilds the whole pool. See the README for the rolling replacement.
-    ignore_changes = [clone]
+    # New snippet content replaces the file resource, and its unknown id would
+    # then replace the running VM, which reads the snippet at first boot only.
+    ignore_changes = [
+      clone,
+      initialization[0].user_data_file_id,
+      initialization[0].vendor_data_file_id,
+      initialization[0].network_data_file_id,
+    ]
 
     precondition {
       condition     = local.effective_registration_address != null
