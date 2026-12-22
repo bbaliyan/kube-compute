@@ -273,23 +273,23 @@ when it is replaced. See "User data changes".
 A destroy deletes each node's root volume with its instance. It deletes no data
 volume by itself, including one still attached to a node.
 
-`orphan_volume_cleanup` deletes the cluster's dynamically provisioned EBS volumes once its
-nodes are gone. A destroy never deletes a PVC, so the CSI driver is never asked to release
-the volume behind it. The volume is left detached and billed. Nothing picks it up later,
-so each destroy adds another set.
+The volumes that the CSI driver made also stay, because a destroy never deletes a PVC.
+They are left detached and billed, and nothing picks them up later. Delete them by hand
+when you no longer need the data. Find them by the tag `ClusterName`.
 
-The sweep matches volumes tagged `ClusterName` with this cluster's name, which the
-platform chart is expected to apply. It deletes only volumes that are `available`. It
-waits first for any still detaching, since an Auto Scaling group terminates its instances
-after Terraform has stopped waiting on it. Whoever runs the destroy needs
-`ec2:DescribeVolumes` and `ec2:DeleteVolume`.
+For a disposable cluster, set `orphan_volume_cleanup = true`. Once the nodes are gone, the
+destroy then deletes every volume that is `available` and has the tag `ClusterName` with
+this cluster's name. The platform chart is expected to apply that tag. The sweep waits first
+for volumes that are still detaching. Whoever runs the destroy needs `ec2:DescribeVolumes`
+and `ec2:DeleteVolume`.
 
-Turn it off where a volume is meant to outlive its cluster. A PersistentVolume kept with
-`reclaimPolicy: Retain` carries the same tag and would be swept with the rest.
+> **Warning:** The sweep also deletes volumes with `reclaimPolicy: Retain`, and the volumes
+> of another cluster in the region that has the same name.
 
-Keep `orphan_volume_cleanup` on to delete data volumes tagged with the cluster's
-`ClusterName`. Callers of `aws-control-plane` without `aws-cluster` keep every
-data volume on destroy.
+A destroy uses the value in the state, not the value in the configuration. After you change
+the input or take a version with another default, run `tofu apply` before `tofu destroy`.
+
+Callers of `aws-control-plane` without `aws-cluster` keep every data volume on destroy.
 
 ## User data changes
 
@@ -363,7 +363,7 @@ the instances it launches later.
 | <a name="input_imds_allowed_extra_namespaces"></a> [imds\_allowed\_extra\_namespaces](#input\_imds\_allowed\_extra\_namespaces) | Namespaces whose pods may reach the instance metadata service, on top of the platform's own (kube-system, external-secrets, cluster-autoscaler, external-dns). Other pods are blocked. A pod in the list can read the node's user data and role credentials. | `list(string)` | `[]` | no |
 | <a name="input_ingress_ports"></a> [ingress\_ports](#input\_ingress\_ports) | TCP ports opened on the control-plane security group: 443/80 Traefik, 6443 Kubernetes API. Never add 22 (SSH). | `list(number)` | <pre>[<br/>  80,<br/>  443,<br/>  6443<br/>]</pre> | no |
 | <a name="input_instance_type"></a> [instance\_type](#input\_instance\_type) | EC2 instance type (bundles vCPU + memory) for the control-plane node(s). CPU arch (arm64/x86\_64) is derived from the family prefix for AMI selection. | `string` | `"m7g.medium"` | no |
-| <a name="input_orphan_volume_cleanup"></a> [orphan\_volume\_cleanup](#input\_orphan\_volume\_cleanup) | Delete the cluster's dynamically provisioned EBS volumes on destroy, found by their ClusterName tag. Turn it off where a volume must outlive the cluster, for example a Retain PersistentVolume. With it off, a destroy keeps every data volume. | `bool` | `true` | no |
+| <a name="input_orphan_volume_cleanup"></a> [orphan\_volume\_cleanup](#input\_orphan\_volume\_cleanup) | Delete the cluster's dynamically provisioned EBS volumes on destroy, found by their ClusterName tag. Retain volumes are deleted too. False (the default) keeps every data volume, which stays billed. Turn it on for a disposable cluster, and apply before the destroy. | `bool` | `false` | no |
 | <a name="input_os_auto_updates"></a> [os\_auto\_updates](#input\_os\_auto\_updates) | Install OS updates with dnf-automatic on every node, daily, without rebooting. RKE2 packages are excluded, because system-upgrade-controller upgrades them. needs-restarting (yum-utils) reports a due reboot. False leaves packages as baked. | `bool` | `true` | no |
 | <a name="input_os_image_ami_id"></a> [os\_image\_ami\_id](#input\_os\_image\_ami\_id) | AMI ID of a kube-images build for the control-plane node(s). Set this or os\_image\_name. The image must have RKE2 baked in, and no check compares the AMI with what is baked in it. | `string` | `null` | no |
 | <a name="input_os_image_name"></a> [os\_image\_name](#input\_os\_image\_name) | AMI name of a kube-images build for the control-plane nodes. Set this or os\_image\_ami\_id, which wins if set. Accepts EC2 Name wildcards (*, ?); a pattern without the build date picks the newest match. | `string` | `null` | no |

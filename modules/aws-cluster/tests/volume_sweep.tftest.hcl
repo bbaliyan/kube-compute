@@ -41,20 +41,20 @@ run "the_sweep_matches_this_cluster_in_its_own_region" {
   }
 
   assert {
-    condition     = terraform_data.volume_sweep.input.enabled == true
-    error_message = "cleanup is on by default: the default storage class reclaims volumes, so a destroy is expected to take them"
+    condition     = terraform_data.volume_sweep.input.enabled == false
+    error_message = "a destroy must keep every data volume unless the caller asks for the sweep"
   }
 }
 
-run "turning_it_off_keeps_the_resource" {
+run "turning_it_on_reaches_the_provisioner" {
   command = plan
 
   variables {
-    orphan_volume_cleanup = false
+    orphan_volume_cleanup = true
   }
 
   assert {
-    condition     = terraform_data.volume_sweep.input.enabled == false
+    condition     = terraform_data.volume_sweep.input.enabled == true
     error_message = "the switch must reach the provisioner through input"
   }
 }

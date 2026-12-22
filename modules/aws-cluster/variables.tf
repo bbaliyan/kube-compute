@@ -363,9 +363,9 @@ variable "autoscaled_nodes" {
 }
 
 variable "orphan_volume_cleanup" {
-  description = "Delete the cluster's dynamically provisioned EBS volumes on destroy, found by their ClusterName tag. Turn it off where a volume must outlive the cluster, for example a Retain PersistentVolume. With it off, a destroy keeps every data volume."
+  description = "Delete the cluster's dynamically provisioned EBS volumes on destroy, found by their ClusterName tag. Retain volumes are deleted too. False (the default) keeps every data volume, which stays billed. Turn it on for a disposable cluster, and apply before the destroy."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "graceful_shutdown" {
