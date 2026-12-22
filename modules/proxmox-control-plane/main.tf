@@ -326,7 +326,14 @@ resource "proxmox_virtual_environment_vm" "control_plane" {
     # A new template reaches only new or replaced VMs, so one apply never
     # rebuilds every control-plane node and etcd member. See the README for
     # the rolling replacement.
-    ignore_changes = [clone]
+    # New snippet content replaces the file resource, and its unknown id would
+    # then replace the running VM, which reads the snippet at first boot only.
+    ignore_changes = [
+      clone,
+      initialization[0].user_data_file_id,
+      initialization[0].vendor_data_file_id,
+      initialization[0].network_data_file_id,
+    ]
 
     precondition {
       condition     = var.control_plane_count == 1 || var.dns_server_address != null
