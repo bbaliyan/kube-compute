@@ -39,6 +39,15 @@ run "null_repo_url_falls_back_to_the_pin" {
     ])
     error_message = "a literal null must never reach the platform Application manifest"
   }
+  assert {
+    condition = anytrue([
+      for f in yamldecode(output.cloud_init_user_data).write_files :
+      alltrue([for s in yamldecode(base64decode(f.content)).spec.sources : s.targetRevision == "stable"])
+      && one([for q in yamldecode(base64decode(f.content)).spec.sources[0].helm.parameters : q.value if q.name == "platformRevision"]) == "stable"
+      if f.path == "/opt/kube-compute/manifests/10-platform-app.yaml"
+    ])
+    error_message = "without an override, both sources and the child Applications must follow the promoted stable branch"
+  }
 }
 
 run "empty_string_repo_url_also_falls_back_to_the_pin" {

@@ -58,7 +58,18 @@ API server does not answer. A worker does not compare.
 If `gitops_platform_enabled` is false, the module does not fall back to the pinned repo.
 Set `gitops_platform_repo_url` when the first server needs Cilium or Argo CD. If it is not
 set, the plan fails with a message that names the input. The pinned default
-(`kube-platform` at `main`) applies only while the platform Application is enabled.
+(`kube-platform` at `stable`) applies only while the platform Application is enabled.
+
+`stable` moves only when kube-platform promotes a commit. To follow every merge on a
+development cluster, set the platform revision to `main`.
+
+A running cluster keeps the revision that the first server wrote at first boot. A new
+module version does not change it. To move a running cluster to `stable`:
+
+1. Verify that `stable` is not older than what the cluster runs. If it is, promote kube-platform first.
+2. In the `platform` Application in the namespace `argocd`, set `targetRevision` of both sources to `stable`.
+3. In the same edit, set the Helm parameter `platformRevision` to `stable`.
+4. Verify that every platform Application is Synced and Healthy.
 
 ### Upgrade order
 
@@ -284,7 +295,7 @@ reads to report that a node needs a reboot. False leaves the node's packages as 
 | <a name="input_extra_tls_sans"></a> [extra\_tls\_sans](#input\_extra\_tls\_sans) | Additional tls-san: entries for the rke2 server cert. Only meaningful for node\_role = server-init or server-join. | `list(string)` | `[]` | no |
 | <a name="input_gitops_platform_enabled"></a> [gitops\_platform\_enabled](#input\_gitops\_platform\_enabled) | Whether to bootstrap kube-platform at all. false = skip Argo CD and the platform Application entirely (a bare RKE2+Cilium cluster) regardless of gitops\_platform\_repo\_url/\_revision. Only meaningful for node\_role = server-init. | `bool` | `true` | no |
 | <a name="input_gitops_platform_repo_url"></a> [gitops\_platform\_repo\_url](#input\_gitops\_platform\_repo\_url) | Source repo of the Argo CD platform Application (kube-platform or a fork). Null or empty (the default) uses local.pinned\_platform\_repo\_url. The genesis node also clones it for its Cilium and Argo CD manifests. Only for server-init. | `string` | `null` | no |
-| <a name="input_gitops_platform_revision"></a> [gitops\_platform\_revision](#input\_gitops\_platform\_revision) | Branch, tag or SHA the platform Application tracks. The genesis node clones the same ref for its boot manifests (40 hex digits means a commit). Null or empty (the default) uses local.pinned\_platform\_revision, the protected main branch of kube-platform. | `string` | `null` | no |
+| <a name="input_gitops_platform_revision"></a> [gitops\_platform\_revision](#input\_gitops\_platform\_revision) | Branch, tag or SHA the platform Application tracks. The genesis node clones the same ref for its boot manifests (40 hex digits means a commit). Null or empty (the default) uses local.pinned\_platform\_revision, the promoted stable branch of kube-platform. | `string` | `null` | no |
 | <a name="input_gitops_workloads_path"></a> [gitops\_workloads\_path](#input\_gitops\_workloads\_path) | Path within the workloads repo Argo CD applies. Only meaningful when gitops\_workloads\_repo\_url is set. | `string` | `"."` | no |
 | <a name="input_gitops_workloads_repo_url"></a> [gitops\_workloads\_repo\_url](#input\_gitops\_workloads\_repo\_url) | Optional source repo of a workloads Application, independent of the platform Application and with no ordering between them. Null or empty (the default) creates none. Only for node\_role = server-init. | `string` | `null` | no |
 | <a name="input_gitops_workloads_revision"></a> [gitops\_workloads\_revision](#input\_gitops\_workloads\_revision) | Branch/tag/SHA the workloads Application tracks. Only meaningful when gitops\_workloads\_repo\_url is set. | `string` | `"main"` | no |

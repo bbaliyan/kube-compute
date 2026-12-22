@@ -155,7 +155,7 @@ variable "gitops_platform_repo_url" {
 }
 
 variable "gitops_platform_revision" {
-  description = "Branch, tag or SHA the platform Application tracks. The genesis node clones the same ref for its boot manifests (40 hex digits means a commit). Null or empty (the default) uses local.pinned_platform_revision, the protected main branch of kube-platform."
+  description = "Branch, tag or SHA the platform Application tracks. The genesis node clones the same ref for its boot manifests (40 hex digits means a commit). Null or empty (the default) uses local.pinned_platform_revision, the promoted stable branch of kube-platform."
   type        = string
   default     = null
 }

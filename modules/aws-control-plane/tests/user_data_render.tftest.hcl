@@ -39,7 +39,7 @@ run "user_data_is_unchanged" {
   command = apply
 
   assert {
-    condition     = sha256(aws_instance.control_plane["0"].user_data_base64) == "37dab6744aedba392fe2458a019aa1bee7bcdf22bae0498500fc426a760d1925"
+    condition     = sha256(aws_instance.control_plane["0"].user_data_base64) == "f02931a07de292f72f66f04666460d2433b388949fbc19fbe85c4c86e6b6877c"
     error_message = "the genesis user data must render as before: got ${try(nonsensitive(sha256(aws_instance.control_plane["0"].user_data_base64)), "?")}"
   }
 

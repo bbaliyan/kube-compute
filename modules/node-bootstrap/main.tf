@@ -10,9 +10,9 @@ locals {
   # variable defaults: an explicit null or "" passed through a module call does not
   # fall through to a variable default. coalesce() treats null and "" alike, and
   # tests/platform_pin.tftest.hcl locks that in. The pin tracks kube-platform's
-  # protected `main` branch, not a SHA.
+  # `stable` branch, which moves only by promotion, not `main`, which takes every merge.
   pinned_platform_repo_url = "https://github.com/bbaliyan/kube-platform.git"
-  pinned_platform_revision = "main"
+  pinned_platform_revision = "stable"
 
   # gitops_platform_enabled = false clears the repo URL to "" regardless of the
   # pin, so every gate downstream can keep testing "repo_url non-empty" as the
