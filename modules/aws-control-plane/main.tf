@@ -128,6 +128,14 @@ locals {
     try(aws_lb.control_plane[0].dns_name, null)
   )
 
+  api_port  = 6443
+  join_port = 9345
+
+  # RKE2 servers and agents register on the join port. The first server's rejoin probe and API
+  # clients use the API port.
+  load_balancer_enabled = var.control_plane_count > 1 && var.endpoint_mode == "loadbalancer"
+  load_balancer_ports   = local.load_balancer_enabled ? { api = local.api_port, join = local.join_port } : {}
+
   # dns mode's shared record name, distinct from cluster_fqdn (the kubeconfig/API-cert
   # name). Null unless a domain is configured; enforced by the precondition on
   # aws_instance.control_plane below.
@@ -257,57 +265,106 @@ module "node_bootstrap" {
 # No registration endpoint for control_plane_count = 1. Internal NLB is the default HA mode
 # on cloud (a floating VIP can't cross AZ boundaries); see endpoint_mode for dns/static.
 resource "aws_lb" "control_plane" {
-  count              = var.control_plane_count > 1 && var.endpoint_mode == "loadbalancer" ? 1 : 0
+  count              = local.load_balancer_enabled ? 1 : 0
   name_prefix        = "cp-lb-"
   internal           = true
   load_balancer_type = "network"
+  security_groups    = [aws_security_group.load_balancer[0].id]
   subnets            = distinct(local.control_plane_subnet_ids)
   tags               = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cp" })
 }
 
 resource "aws_lb_target_group" "control_plane" {
-  count       = var.control_plane_count > 1 && var.endpoint_mode == "loadbalancer" ? 1 : 0
+  for_each    = local.load_balancer_ports
   name_prefix = "cp-tg-"
-  port        = 6443
+  port        = each.value
   protocol    = "TCP"
   vpc_id      = local.module_vpc_id
   target_type = "instance"
+  # AWS drops a connection that comes back to its own source. With the client IP kept, a
+  # control-plane node that the load balancer sends to itself times out.
+  preserve_client_ip = false
 
   health_check {
     protocol            = "TCP"
-    port                = "6443"
+    port                = tostring(each.value)
     healthy_threshold   = 2
     unhealthy_threshold = 2
     interval            = 10
   }
 
-  tags = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cp" })
+  tags = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cp-${each.key}" })
 }
 
 resource "aws_lb_listener" "control_plane" {
-  count             = var.control_plane_count > 1 && var.endpoint_mode == "loadbalancer" ? 1 : 0
+  for_each          = local.load_balancer_ports
   load_balancer_arn = aws_lb.control_plane[0].arn
-  port              = 6443
+  port              = each.value
   protocol          = "TCP"
 
   default_action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.control_plane[0].arn
+    target_group_arn = aws_lb_target_group.control_plane[each.key].arn
   }
 }
 
-resource "aws_lb_target_group_attachment" "genesis" {
-  count            = var.control_plane_count > 1 && var.endpoint_mode == "loadbalancer" ? 1 : 0
-  target_group_arn = aws_lb_target_group.control_plane[0].arn
-  target_id        = aws_instance.control_plane["0"].id
-  port             = 6443
+resource "aws_lb_target_group_attachment" "control_plane" {
+  for_each = {
+    for pair in setproduct(keys(local.load_balancer_ports), keys(aws_instance.control_plane)) :
+    "${pair[0]}-${pair[1]}" => { port_name = pair[0], node = pair[1] }
+  }
+  target_group_arn = aws_lb_target_group.control_plane[each.value.port_name].arn
+  target_id        = aws_instance.control_plane[each.value.node].id
+  port             = local.load_balancer_ports[each.value.port_name]
 }
 
-resource "aws_lb_target_group_attachment" "additional" {
-  for_each         = var.endpoint_mode == "loadbalancer" ? { for k, inst in aws_instance.control_plane : k => inst if k != "0" } : {}
-  target_group_arn = aws_lb_target_group.control_plane[0].arn
-  target_id        = each.value.id
-  port             = 6443
+# AWS cannot add the first security group to an existing NLB, so adding this one replaces it.
+resource "aws_security_group" "load_balancer" {
+  count       = local.load_balancer_enabled ? 1 : 0
+  name_prefix = "kube-compute-${var.cluster_name}-cp-lb-"
+  description = "kube-compute ${var.cluster_name}: Kubernetes API and join traffic to the control plane."
+  vpc_id      = local.module_vpc_id
+  tags        = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cp-lb" })
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "load_balancer_cluster" {
+  for_each = local.load_balancer_ports
+
+  security_group_id            = aws_security_group.load_balancer[0].id
+  description                  = "${each.key} from cluster members"
+  ip_protocol                  = "tcp"
+  from_port                    = each.value
+  to_port                      = each.value
+  referenced_security_group_id = aws_security_group.cluster.id
+  tags                         = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cp-lb-${each.key}-cluster" })
+}
+
+resource "aws_vpc_security_group_ingress_rule" "load_balancer_clients" {
+  for_each = local.load_balancer_enabled && contains(var.ingress_ports, local.api_port) ? toset(var.allowed_ingress_cidrs) : toset([])
+
+  security_group_id = aws_security_group.load_balancer[0].id
+  description       = "api from allowed clients"
+  ip_protocol       = "tcp"
+  from_port         = local.api_port
+  to_port           = local.api_port
+  cidr_ipv4         = each.value
+  tags              = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cp-lb-api-clients" })
+}
+
+resource "aws_vpc_security_group_egress_rule" "load_balancer" {
+  for_each = local.load_balancer_ports
+
+  security_group_id            = aws_security_group.load_balancer[0].id
+  description                  = "${each.key} traffic and health checks to the control plane"
+  ip_protocol                  = "tcp"
+  from_port                    = each.value
+  to_port                      = each.value
+  referenced_security_group_id = aws_security_group.node.id
+  tags                         = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cp-lb-${each.key}-nodes" })
 }
 
 # Route53's public health checkers can't reach a private VPC IP, so each health check is
@@ -394,6 +451,18 @@ resource "aws_vpc_security_group_ingress_rule" "node_extra" {
   to_port           = each.value.port
   cidr_ipv4         = each.value.cidr
   tags              = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-ingress-${each.value.port}" })
+}
+
+resource "aws_vpc_security_group_ingress_rule" "node_load_balancer" {
+  for_each = local.load_balancer_ports
+
+  security_group_id            = aws_security_group.node.id
+  description                  = "${each.key} from the control-plane load balancer"
+  ip_protocol                  = "tcp"
+  from_port                    = each.value
+  to_port                      = each.value
+  referenced_security_group_id = aws_security_group.load_balancer[0].id
+  tags                         = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-ingress-lb-${each.key}" })
 }
 
 resource "aws_vpc_security_group_egress_rule" "node_all" {

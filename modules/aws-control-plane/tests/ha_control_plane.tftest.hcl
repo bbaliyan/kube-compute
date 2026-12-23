@@ -55,18 +55,6 @@ run "control_plane_count_3_places_one_per_az_behind_nlb" {
     error_message = "the control-plane LB must be a Network Load Balancer"
   }
   assert {
-    condition     = aws_lb_listener.control_plane[0].port == 6443
-    error_message = "the NLB must listen on 6443"
-  }
-  assert {
-    condition     = length(aws_lb_target_group_attachment.additional) == 2
-    error_message = "every additional control-plane node must attach to the NLB target group"
-  }
-  assert {
-    condition     = length(aws_lb_target_group_attachment.genesis) == 1
-    error_message = "the genesis control-plane node must attach to the NLB target group too"
-  }
-  assert {
     condition     = aws_security_group.cluster.vpc_id == data.aws_subnet.control_plane_genesis[0].vpc_id
     error_message = "in HA mode, the cluster SG must be created in the same VPC as the control-plane subnets, not the unused single-node fallback"
   }
@@ -148,5 +136,126 @@ run "ha_registration_address_is_nlb_and_refs_include_all_nodes" {
   assert {
     condition     = length(keys(output.control_plane_node_refs)) == 3
     error_message = "control_plane_node_refs must include all 3 control-plane nodes, not just the genesis one"
+  }
+}
+
+# Applied, not planned: the join URL and the attachments hold values that only exist after apply.
+run "load_balancer_serves_every_port_the_nodes_join_on" {
+  command = apply
+  variables {
+    control_plane_count = 3
+    control_plane_subnets = {
+      "eu-west-1a" = "subnet-az-a"
+      "eu-west-1b" = "subnet-az-b"
+      "eu-west-1c" = "subnet-az-c"
+    }
+  }
+  assert {
+    condition = alltrue([
+      for node in ["1", "2"] : anytrue([
+        for f in yamldecode(base64gunzip(aws_instance.control_plane[node].user_data_base64)).write_files :
+        strcontains(base64decode(f.content), "server: https://${aws_lb.control_plane[0].dns_name}:")
+      ])
+    ])
+    error_message = "every joining server must dial the load balancer"
+  }
+  assert {
+    condition = length(setsubtract(
+      flatten([
+        for node in values(aws_instance.control_plane) : [
+          for f in yamldecode(base64gunzip(node.user_data_base64)).write_files :
+          regexall("server: https://[^:\\s]+:([0-9]+)", base64decode(f.content))
+        ]
+      ]),
+      [for listener in aws_lb_listener.control_plane : tostring(listener.port)]
+    )) == 0
+    error_message = "the load balancer must listen on the port of every join URL in the user data"
+  }
+  assert {
+    condition     = toset([for listener in aws_lb_listener.control_plane : tostring(listener.port)]) == toset(["6443", "9345"])
+    error_message = "the load balancer must listen on 6443 (Kubernetes API) and 9345 (join)"
+  }
+  assert {
+    condition = alltrue([
+      for target_group in aws_lb_target_group.control_plane :
+      target_group.health_check[0].port == tostring(target_group.port)
+    ])
+    error_message = "each target group must check the port that it forwards to"
+  }
+  assert {
+    condition = toset([
+      for attachment in aws_lb_target_group_attachment.control_plane : "${attachment.target_id}:${attachment.port}"
+      ]) == toset([
+      for pair in setproduct(values(aws_instance.control_plane)[*].id, ["6443", "9345"]) : "${pair[0]}:${pair[1]}"
+    ])
+    error_message = "every control-plane node must be a target on both ports"
+  }
+}
+
+run "load_balancer_security_group_admits_nodes_and_clients" {
+  command = apply
+  variables {
+    control_plane_count   = 3
+    allowed_ingress_cidrs = ["10.0.0.0/8", "172.16.0.0/12"]
+    control_plane_subnets = {
+      "eu-west-1a" = "subnet-az-a"
+      "eu-west-1b" = "subnet-az-b"
+      "eu-west-1c" = "subnet-az-c"
+    }
+  }
+  assert {
+    condition     = aws_lb.control_plane[0].security_groups == toset([aws_security_group.load_balancer[0].id])
+    error_message = "the load balancer must have its own security group: AWS cannot add the first one later"
+  }
+  assert {
+    condition = toset([
+      for rule in aws_vpc_security_group_ingress_rule.load_balancer_cluster : "${rule.referenced_security_group_id}:${rule.from_port}-${rule.to_port}"
+      ]) == toset([
+      for port in ["6443", "9345"] : "${aws_security_group.cluster.id}:${port}-${port}"
+    ])
+    error_message = "cluster members must reach the load balancer on both ports"
+  }
+  assert {
+    condition = toset([
+      for rule in aws_vpc_security_group_ingress_rule.load_balancer_clients : "${rule.cidr_ipv4}:${rule.from_port}-${rule.to_port}"
+    ]) == toset(["10.0.0.0/8:6443-6443", "172.16.0.0/12:6443-6443"])
+    error_message = "allowed_ingress_cidrs must reach the Kubernetes API through the load balancer, and never the join port"
+  }
+  assert {
+    condition = toset([
+      for rule in aws_vpc_security_group_egress_rule.load_balancer : "${rule.referenced_security_group_id}:${rule.from_port}-${rule.to_port}"
+      ]) == toset([
+      for port in ["6443", "9345"] : "${aws_security_group.node.id}:${port}-${port}"
+    ])
+    error_message = "the load balancer must reach the control-plane nodes on both ports, for traffic and health checks"
+  }
+  assert {
+    condition = toset([
+      for rule in aws_vpc_security_group_ingress_rule.node_load_balancer : "${rule.referenced_security_group_id}:${rule.from_port}-${rule.to_port}"
+      ]) == toset([
+      for port in ["6443", "9345"] : "${aws_security_group.load_balancer[0].id}:${port}-${port}"
+    ])
+    error_message = "the control-plane nodes must admit the load balancer on both ports"
+  }
+  assert {
+    condition     = alltrue([for target_group in aws_lb_target_group.control_plane : target_group.preserve_client_ip == "false"])
+    error_message = "client IP preservation must be off: with it on, a node that the load balancer sends back to itself times out"
+  }
+}
+
+run "load_balancer_stays_closed_to_clients_without_the_api_port" {
+  command = plan
+  variables {
+    control_plane_count = 3
+    ingress_ports       = [80, 443]
+    control_plane_subnets = {
+      "eu-west-1a" = "subnet-az-a"
+      "eu-west-1b" = "subnet-az-b"
+      "eu-west-1c" = "subnet-az-c"
+    }
+  }
+  assert {
+    condition     = length(aws_vpc_security_group_ingress_rule.load_balancer_clients) == 0
+    error_message = "without 6443 in ingress_ports, only cluster members may reach the load balancer"
   }
 }
