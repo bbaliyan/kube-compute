@@ -194,6 +194,9 @@ The module also writes the files the program reads:
   boot fails, it stays for diagnosis. cloud-init keeps its own copy of the user data, so
   the token is not gone from the node.
 
+On a server, RKE2 writes the cluster-admin kubeconfig to `/etc/rancher/rke2/rke2.yaml` with
+mode 0600. Read it with `sudo`.
+
 The trusted CA is a `write_files` entry and a `runcmd` entry (`update-ca-trust extract`).
 There is no registry mirror check at boot.
 

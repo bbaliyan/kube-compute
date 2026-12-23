@@ -203,7 +203,7 @@ locals {
   ])
 
   server_static_block = join("\n", concat([
-    "write-kubeconfig-mode: \"0644\"",
+    "write-kubeconfig-mode: \"0600\"",
     "secrets-encryption: true",
     "disable-cloud-controller: true",
     # Disables whatever RKE2's default ingress controller is for the installed

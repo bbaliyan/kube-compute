@@ -475,3 +475,19 @@ run "worker_config_has_no_agent_token_line" {
     error_message = "a worker's config.yaml must not carry a server-side agent-token line"
   }
 }
+
+# The kubeconfig is cluster-admin. Its readers are the boot program, which is root, and an
+# operator with sudo.
+run "only_root_can_read_the_kubeconfig_of_a_server" {
+  command = plan
+
+  variables {
+    node_role            = "server-join"
+    registration_address = "10.0.0.10"
+  }
+
+  assert {
+    condition     = strcontains(local.rke2_config, "write-kubeconfig-mode: \"0600\"\n")
+    error_message = "RKE2 must write the cluster-admin kubeconfig with mode 0600"
+  }
+}
