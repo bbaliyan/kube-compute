@@ -71,6 +71,7 @@ lint-scripts:
 	shellcheck -S warning scripts/*.sh tests/*.sh .githooks/pre-commit
 	tests/check-trivyignore.sh
 	tests/check-description-length.sh
+	tests/check-boot-steps.sh
 
 lint-pipelines:
 	$(CHECKS)/pipeline-lint.sh .
