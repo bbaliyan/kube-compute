@@ -54,6 +54,9 @@ Both cluster modules exist because each registry mirror needs a root module, and
 - **Datastore** — every cluster, including single-node, runs RKE2 with embedded etcd
   (RKE2's only supported datastore — no SQLite option), for one consistent datastore
   across topologies.
+- **Backup** — `etcd_snapshot_s3` copies the etcd snapshots of every server to an S3
+  bucket. [etcd backup and restore](docs/etcd-backup-and-restore.md) holds the settings
+  and the procedure for the loss of all servers.
 - **Join flow** — a control plane generates a server token for control-plane nodes
   joining the same control plane. It also generates a separate agent token for node pools
   (SSM `SecureString` on AWS, cloud-init on Proxmox, Key Vault once Azure exists). A

@@ -187,6 +187,10 @@ stopping it, which is 180 seconds by default when the host shuts down. Null turn
 See [`node-bootstrap`'s README](../node-bootstrap/README.md#graceful-shutdown). Like
 `os_auto_updates`, it reaches a node only when that node is rebuilt.
 
+## etcd snapshots off the node
+
+Set `etcd_snapshot_s3` and `etcd_snapshot_s3_credentials` to copy the etcd snapshots of every server to an S3 bucket. Without it, a cluster that loses all its servers cannot come back. The snapshots do not hold the data in persistent volumes. See [etcd backup and restore](https://github.com/bbaliyan/kube-compute/blob/main/docs/etcd-backup-and-restore.md).
+
 ## New template
 
 A new `proxmox_template_vm_id`, for the control plane or for a pool, reaches only new VMs
@@ -259,6 +263,8 @@ or require migrating the split layout.
 | <a name="input_dns_server_port"></a> [dns\_server\_port](#input\_dns\_server\_port) | Port the DNS server accepts dynamic updates on. Ignored when dns\_server\_address is null. | `number` | `53` | no |
 | <a name="input_dns_servers"></a> [dns\_servers](#input\_dns\_servers) | DNS nameserver addresses written into the cloud-init network-config of every VM. They also give kubelet a resolv-conf with no search domain, so a node search domain cannot match the wildcard cluster record. | `list(string)` | <pre>[<br/>  "1.1.1.1",<br/>  "8.8.8.8"<br/>]</pre> | no |
 | <a name="input_dns_transport"></a> [dns\_transport](#input\_dns\_transport) | Transport for the dynamic update: 'udp', 'tcp', 'udp4', 'udp6', 'tcp4', or 'tcp6'. Ignored when dns\_server\_address is null. Defaults to 'udp'. Some DNS servers drop a TCP update mid-way. A few IPv4 addresses in one A record set fit well under the UDP message-size limit. | `string` | `"udp"` | no |
+| <a name="input_etcd_snapshot_s3"></a> [etcd\_snapshot\_s3](#input\_etcd\_snapshot\_s3) | Copies the scheduled etcd snapshots of every server to one folder of an S3 bucket. folder defaults to cluster\_name. endpoint is host or host:port of an S3-compatible store. retention counts the snapshots of all servers together. Null keeps snapshots on the server disks only. | <pre>object({<br/>    bucket    = string<br/>    folder    = optional(string)<br/>    region    = optional(string)<br/>    endpoint  = optional(string)<br/>    schedule  = optional(string, "0 */12 * * *")<br/>    retention = optional(number, 30)<br/>  })</pre> | `null` | no |
+| <a name="input_etcd_snapshot_s3_credentials"></a> [etcd\_snapshot\_s3\_credentials](#input\_etcd\_snapshot\_s3\_credentials) | Key pair for etcd\_snapshot\_s3, required with it: a VM has no instance role. Give it access to the one bucket only. Sensitive: supply it from a secret store, never committed. It reaches the servers in the cloud-init snippet, like the join tokens. | <pre>object({<br/>    access_key = string<br/>    secret_key = string<br/>  })</pre> | `null` | no |
 | <a name="input_extra_server_manifests"></a> [extra\_server\_manifests](#input\_extra\_server\_manifests) | RKE2 auto-deploy manifest files (filename => YAML), passed through proxmox-control-plane to node-bootstrap, which writes them to /var/lib/rancher/rke2/server/manifests/ on the genesis node only. Content is not interpreted. Empty (the default) adds none. | `map(string)` | `{}` | no |
 | <a name="input_extra_tags"></a> [extra\_tags](#input\_extra\_tags) | Additional Proxmox VM tags applied to every control-plane VM, and forwarded to cloud-init's platform Application (helm.valuesObject.extraTags). | `map(string)` | `{}` | no |
 | <a name="input_gitops_platform_enabled"></a> [gitops\_platform\_enabled](#input\_gitops\_platform\_enabled) | Whether to bootstrap kube-platform at all. false = a bare RKE2+Cilium cluster, no Argo CD/platform Application. | `bool` | `true` | no |
@@ -301,7 +307,7 @@ or require migrating the split layout.
 | <a name="output_cluster_fqdn"></a> [cluster\_fqdn](#output\_cluster\_fqdn) | API server / kubeconfig FQDN, or null when no cluster\_domain was given. |
 | <a name="output_cluster_ip"></a> [cluster\_ip](#output\_cluster\_ip) | Genesis control-plane node's IP. For control\_plane\_count > 1, prefer cluster\_fqdn (when dns\_registration\_enabled) for a name that covers every control-plane node, not just genesis. |
 | <a name="output_cluster_name"></a> [cluster\_name](#output\_cluster\_name) | Cluster name passed to the module. |
-| <a name="output_cluster_token"></a> [cluster\_token](#output\_cluster\_token) | Shared secret used to join a server to the cluster. |
+| <a name="output_cluster_token"></a> [cluster\_token](#output\_cluster\_token) | Shared secret that joins a server to the cluster (the RKE2 token). It also decrypts etcd snapshots, so a restore on a new host needs it. Workers use the agent token instead. |
 | <a name="output_control_plane_node_refs"></a> [control\_plane\_node\_refs](#output\_control\_plane\_node\_refs) | Map of control-plane node name -> {instance\_id, ip, provider}. |
 | <a name="output_dns_registration_enabled"></a> [dns\_registration\_enabled](#output\_dns\_registration\_enabled) | Whether the control plane actually published cluster\_fqdn to a DNS server. |
 | <a name="output_instance_id"></a> [instance\_id](#output\_instance\_id) | Provider-native node ID of the genesis control-plane VM. |
