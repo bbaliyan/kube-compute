@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# The sweep itself is a destroy-time provisioner, which no plan can execute. What a plan can
-# show is the input it reads at that point -- the cluster whose volumes it matches and whether
-# it is switched on -- and that the switch never lands in count, where turning it off would
-# destroy the resource and so run the sweep against a cluster that is still running.
-# Not tested: the shell script itself -- the wait for volumes to detach, the volume lookup and the delete calls -- because a mock provider cannot run it.
+# The sweep is a destroy-time provisioner. The last runs replace the resource, so the real
+# script runs against tests/stubs/aws, which `make` puts first in PATH. The stub's table
+# holds the volumes. Without the stub, the opt-in run fails.
+# Not tested: the wait for volumes that are still detaching, because the stub has none.
 
 mock_provider "aws" {
   mock_resource "aws_launch_template" {
@@ -18,6 +17,12 @@ mock_provider "aws" {
   }
 }
 
+# A known id, so that the stub can hold volumes of this cluster and of another one.
+override_resource {
+  target = terraform_data.volume_sweep
+  values = { id = "11111111-1111-1111-1111-111111111111" }
+}
+
 variables {
   os_image_name         = "kube-image-*"
   cluster_name          = "example"
@@ -27,12 +32,12 @@ variables {
   os_image_ami_id       = "ami-0123456789abcdef0"
 }
 
-run "the_sweep_matches_this_cluster_in_its_own_region" {
+run "the_sweep_runs_in_the_region_of_the_cluster" {
   command = plan
 
   assert {
-    condition     = terraform_data.volume_sweep.input.cluster_name == "example"
-    error_message = "the sweep deletes by ClusterName tag, so it must carry this cluster's name and no other"
+    condition     = local.platform_extra_helm_parameters.clusterId == terraform_data.volume_sweep.id
+    error_message = "the platform must tag volumes with the id that the sweep looks for"
   }
 
   assert {
@@ -78,5 +83,44 @@ run "a_new_cluster_choosing_its_subnet_still_plans" {
   assert {
     condition     = module.control_plane.subnet_id == "subnet-pool123"
     error_message = "a fresh cluster must plan when its subnet is chosen from subnet_names"
+  }
+}
+
+run "create_with_the_default" {
+  plan_options {
+    target = [terraform_data.volume_sweep]
+  }
+}
+
+run "the_default_sweeps_nothing" {
+  variables {
+    orphan_volume_cleanup = true
+  }
+
+  plan_options {
+    target  = [terraform_data.volume_sweep]
+    replace = [terraform_data.volume_sweep]
+  }
+
+  assert {
+    condition     = !fileexists("${path.module}/.terraform/deleted-volumes")
+    error_message = "a destroy with the default must not call delete-volume"
+  }
+}
+
+# The state now has the switch on, and a destroy reads the state.
+run "the_opt_in_deletes_only_the_marked_volumes_of_this_cluster" {
+  variables {
+    orphan_volume_cleanup = false
+  }
+
+  plan_options {
+    target  = [terraform_data.volume_sweep]
+    replace = [terraform_data.volume_sweep]
+  }
+
+  assert {
+    condition     = file("${path.module}/.terraform/deleted-volumes") == "vol-delete\n"
+    error_message = "the sweep must delete the marked volume of this cluster and keep the Retain volume, the untagged volume and the volume of another cluster with the same name"
   }
 }

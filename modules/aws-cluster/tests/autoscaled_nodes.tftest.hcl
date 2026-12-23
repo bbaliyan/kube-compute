@@ -30,8 +30,8 @@ run "no_roles_means_no_autoscaling" {
     error_message = "without autoscaled_nodes nothing may be created for autoscaling"
   }
   assert {
-    condition     = length(local.platform_extra_helm_parameters) == 1 && local.platform_extra_helm_parameters.awsRegion == "eu-west-1"
-    error_message = "without autoscaled_nodes the platform Application must carry only the region, which the metadata service guard needs"
+    condition     = toset(keys(local.platform_extra_helm_parameters)) == toset(["awsRegion", "clusterId"]) && local.platform_extra_helm_parameters.awsRegion == "eu-west-1"
+    error_message = "without autoscaled_nodes the platform Application must carry only the region, which the metadata service guard needs, and the cluster id, which the volume sweep needs"
   }
 }
 

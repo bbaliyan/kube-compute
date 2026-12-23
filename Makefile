@@ -67,8 +67,8 @@ lint-bootstrap:
 	cat $(BOOTSTRAP)/*.sh | shellcheck -S warning -s bash -
 
 lint-scripts:
-	bash -n scripts/*.sh tests/*.sh .githooks/pre-commit
-	shellcheck -S warning scripts/*.sh tests/*.sh .githooks/pre-commit
+	bash -n scripts/*.sh tests/*.sh modules/*/tests/stubs/* .githooks/pre-commit
+	shellcheck -S warning scripts/*.sh tests/*.sh modules/*/tests/stubs/* .githooks/pre-commit
 	tests/check-trivyignore.sh
 	tests/check-description-length.sh
 
@@ -109,10 +109,11 @@ $(UNITS:%=init/%): init/%: work
 $(UNITS:%=validate/%): validate/%: init/%
 	cd $(WORK)/$* && tofu validate
 
-# One target per test file, so the files of one module run in parallel too.
+# One target per test file, so the files of one module run in parallel too. A module's
+# tests/stubs holds stand-ins for the commands that its provisioners call.
 .SECONDEXPANSION:
 $(TESTS:%=test/%): test/%: init/$$(call module_of,$$*)
-	cd $(WORK)/$(call module_of,$*) && tofu test -filter=tests/$(notdir $*)
+	cd $(WORK)/$(call module_of,$*) && PATH="$$PWD/tests/stubs:$$PATH" tofu test -filter=tests/$(notdir $*)
 
 # Scans modules/ only. examples/ hold placeholder calls to those modules, so they add no
 # findings of their own. Skips .terraform, which a local tofu init can leave in the tree.
@@ -153,7 +154,7 @@ $(TREE_UNITS:%=tree-validate/%): tree-validate/%:
 
 # One target per test file, so the files of one module run in parallel too.
 $(TREE_TESTS:%=tree-test/%): tree-test/%: tree-validate/$$(call tree_unit_of,$$*)
-	@cd $(TREE_WORK)/$(call tree_unit_of,$*) && tofu test -filter=tests/$(notdir $*) \
+	@cd $(TREE_WORK)/$(call tree_unit_of,$*) && PATH="$$PWD/tests/stubs:$$PATH" tofu test -filter=tests/$(notdir $*) \
 		|| { echo "FAILED: test $*"; exit 1; }
 endif
 
