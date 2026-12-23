@@ -13,7 +13,7 @@ kube_compute_kids() {
 # Returns 0 if every local kid is served, 1 if one is missing, 2 if keys.json is not served yet.
 kube_compute_served_keys_match() {
   served=$(mktemp)
-  if ! curl -sSf -o "$served" "$SERVICE_ACCOUNT_ISSUER_URL/keys.json"; then
+  if ! curl -sSf --connect-timeout 3 --max-time 10 -o "$served" "$SERVICE_ACCOUNT_ISSUER_URL/keys.json"; then
     rm -f "$served"
     return 2
   fi
@@ -27,7 +27,7 @@ kube_compute_served_keys_match() {
 }
 
 if [ "$NODE_ROLE" = "server-init" ] && [ -n "${SERVICE_ACCOUNT_KEYS_BUCKET:-}" ]; then
-  JWKS_FILE=/run/service-account-jwks.json
+  JWKS_FILE=$(mktemp)
   $KUBECTL get --raw /openid/v1/jwks >"$JWKS_FILE"
   PUBLISHED=0
   for _ in $(seq 1 10); do
@@ -36,8 +36,9 @@ if [ "$NODE_ROLE" = "server-init" ] && [ -n "${SERVICE_ACCOUNT_KEYS_BUCKET:-}" ]
       PUBLISHED=1
       break
     fi
-    kube_compute_served_keys_match
-    case $? in
+    rc=0
+    kube_compute_served_keys_match || rc=$?
+    case $rc in
       0)
         PUBLISHED=1
         break
