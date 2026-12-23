@@ -119,8 +119,9 @@ IMDSv2 is enforced. Operator access to the node is via AWS SSM (the IAM role att
 ## Join flow (workers and, later, additional control-plane nodes)
 
 This module generates its own join tokens directly (`random_password.server_token` /
-`random_password.agent_token`), matching `proxmox-control-plane`'s precedent. Two tokens
-are never exposed as raw values outside the module. `cluster_token` is the **server
+`random_password.agent_token`), matching `proxmox-control-plane`'s precedent. The server
+token is the sensitive output `cluster_token`, because a restore of an etcd snapshot on a
+new host needs it. The agent token is never an output. `cluster_token` is the **server
 token**, used by both genesis and every `server-join` node. `cluster_agent_token` is the
 **agent token**, mirrored into an SSM `SecureString` that workers fetch via their own
 instance IAM role. Every control-plane node gets both tokens in its `config.yaml`. Workers
@@ -148,6 +149,12 @@ time, and wait until the server is ready before the next one:
 2. Move `/var/lib/rancher/rke2/server/cred/passwd` aside.
 3. Run `systemctl restart rke2-server`.
 4. Run `kubectl get node <name>` and verify that the node is `Ready`.
+
+## etcd snapshots off the node
+
+With `etcd_snapshot_s3`, every server copies its scheduled etcd snapshots to one folder of an existing S3 bucket. RKE2 uses the instance role, and the module adds a policy for that folder. The setting adds about 150 bytes to the user data. Unset, the snapshots stay on the root volumes, which AWS deletes with the instances.
+
+[etcd backup and restore](https://github.com/bbaliyan/kube-compute/blob/main/docs/etcd-backup-and-restore.md) explains the fields and how to restore a cluster that lost all its servers.
 
 ## HA control plane (`control_plane_count` > 1)
 
@@ -215,7 +222,7 @@ module generates and owns them directly (see "Join flow").
 shapes it. `control_plane_node_refs` lists every control-plane node, not just the first.
 An `aws-node-pool` unit reads `cluster_security_group_id` and `agent_token_ssm_parameter` through a
 `dependency "control_plane"` block. It attaches workers to the cluster security group and fetches the
-agent token. Raw join token values are never outputs. Workers only need the SSM parameter name.
+agent token. Workers only need the SSM parameter name, never the `cluster_token` output.
 
 ## Out of scope (lives in the consumer repo)
 
@@ -243,6 +250,7 @@ starts the nodes. `aws-cluster` has one, `power_schedule`. Used on its own, this
 | <a name="input_destroy_after"></a> [destroy\_after](#input\_destroy\_after) | Something that must outlive this module's nodes at destroy. It orders their destruction and nothing else, so it is never read as a value. | `string` | `null` | no |
 | <a name="input_dns_servers"></a> [dns\_servers](#input\_dns\_servers) | Upstream DNS resolver IPs. They give kubelet a resolv-conf with no search domain, so a node search domain cannot match the wildcard cluster record. Null keeps the kubelet default. 169.254.169.253 is the Amazon-provided resolver. | `list(string)` | `null` | no |
 | <a name="input_endpoint_mode"></a> [endpoint\_mode](#input\_endpoint\_mode) | How joining nodes reach the registration endpoint when control\_plane\_count > 1: 'loadbalancer' (default) creates an internal NLB; 'dns' creates Route53 multivalue records with health checks and needs cluster\_domain and a hosted zone; 'static' uses static\_registration\_address as given. | `string` | `"loadbalancer"` | no |
+| <a name="input_etcd_snapshot_s3"></a> [etcd\_snapshot\_s3](#input\_etcd\_snapshot\_s3) | Copies the scheduled etcd snapshots of every server to one folder of an S3 bucket. folder defaults to cluster\_name. endpoint is host or host:port of an S3-compatible store. retention counts the snapshots of all servers together. The node role gets access. Null keeps snapshots on the servers only. | <pre>object({<br/>    bucket    = string<br/>    folder    = optional(string)<br/>    region    = optional(string)<br/>    endpoint  = optional(string)<br/>    schedule  = optional(string, "0 */12 * * *")<br/>    retention = optional(number, 30)<br/>  })</pre> | `null` | no |
 | <a name="input_extra_tags"></a> [extra\_tags](#input\_extra\_tags) | Additional tags applied to every AWS resource this module creates (EC2 instance, root EBS volume, security group, IAM role), and forwarded to node-bootstrap so platform-managed resources (e.g. CSI-provisioned storage) can tag themselves consistently. | `map(string)` | `{}` | no |
 | <a name="input_gitops_platform_enabled"></a> [gitops\_platform\_enabled](#input\_gitops\_platform\_enabled) | Whether to bootstrap kube-platform at all. false = a bare RKE2+Cilium cluster, no Argo CD/platform Application. Sourced from this cluster's cluster-facts unit. | `bool` | `true` | no |
 | <a name="input_gitops_platform_repo_url_override"></a> [gitops\_platform\_repo\_url\_override](#input\_gitops\_platform\_repo\_url\_override) | Override for kube-platform's repo URL. Null (the default) passes through to node-bootstrap, which falls back to its own pinned default — this module is not the source of truth for the pin. Sourced from this cluster's cluster-facts unit. | `string` | `null` | no |
@@ -288,6 +296,7 @@ starts the nodes. `aws-cluster` has one, `power_schedule`. Used on its own, this
 | <a name="output_cluster_ip"></a> [cluster\_ip](#output\_cluster\_ip) | Private IP of the RKE2 node. Register your DNS wildcard at this address. |
 | <a name="output_cluster_name"></a> [cluster\_name](#output\_cluster\_name) | Cluster name passed to the module. Use this to name local kubeconfig files and other client-side resources. |
 | <a name="output_cluster_security_group_id"></a> [cluster\_security\_group\_id](#output\_cluster\_security\_group\_id) | Self-referencing security group id shared by every cluster member. This module's own instances attach to it by id; an aws-node-pool unit depends on this module to attach its workers the same way. |
+| <a name="output_cluster_token"></a> [cluster\_token](#output\_cluster\_token) | Shared secret that joins a server to the cluster (the RKE2 token). It also decrypts etcd snapshots, so a restore on a new host needs it. Workers use the agent token instead. |
 | <a name="output_connectivity_user_data_base64"></a> [connectivity\_user\_data\_base64](#output\_connectivity\_user\_data\_base64) | base64gzip of the genesis node's user data. Exposed for tests and debugging. |
 | <a name="output_control_plane_node_refs"></a> [control\_plane\_node\_refs](#output\_control\_plane\_node\_refs) | Map of control-plane node name -> {instance\_id, provider}. The control-plane abstraction (SSM send-command today) targets every node from this map instead of a single node\_control\_ref. |
 | <a name="output_effective_ami_id"></a> [effective\_ami\_id](#output\_effective\_ami\_id) | AMI ID used (os\_image\_ami\_id, or the os\_image\_name lookup). |

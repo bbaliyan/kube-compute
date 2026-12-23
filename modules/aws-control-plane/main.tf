@@ -185,6 +185,12 @@ locals {
     for k, inst in aws_instance.control_plane : tostring(tonumber(k) + 1) => inst
   }
 
+  # Resolved here and not only in node-bootstrap, because the IAM policy needs the folder too.
+  etcd_snapshot_s3 = var.etcd_snapshot_s3 == null ? null : merge(var.etcd_snapshot_s3, {
+    folder = coalesce(var.etcd_snapshot_s3.folder, var.cluster_name)
+    region = coalesce(var.etcd_snapshot_s3.region, var.aws_region)
+  })
+
   common_tags = merge(var.extra_tags, {
     ClusterName = var.cluster_name
     ManagedBy   = "kube-compute"
@@ -297,6 +303,7 @@ module "node_bootstrap" {
   provider_steps                  = module.boot_steps.steps
   service_account_issuer_url      = try(var.pod_identity.issuer_url, null)
   service_account_keys_s3         = each.key == "0" && var.pod_identity != null ? { bucket = var.pod_identity.keys_bucket, region = var.aws_region } : null
+  etcd_snapshot_s3                = local.etcd_snapshot_s3
   graceful_shutdown               = var.graceful_shutdown
   os_auto_updates                 = var.os_auto_updates
 }
@@ -525,6 +532,31 @@ module "node_iam" {
   tags                  = local.common_tags
   aws_region            = var.aws_region
   attach_ebs_csi_policy = var.attach_ebs_csi_policy
+}
+
+# RKE2 uses the node role when it has no key pair.
+resource "aws_iam_role_policy" "etcd_snapshots" {
+  count = local.etcd_snapshot_s3 == null ? 0 : 1
+  name  = "kube-compute-${var.cluster_name}-etcd-snapshots"
+  role  = module.node_iam.role_name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        # Not limited to the folder: RKE2 first asks if the bucket exists, and that request has no
+        # prefix for a condition to match. It gives the names of other objects, not their content.
+        Action   = "s3:ListBucket"
+        Resource = "arn:aws:s3:::${local.etcd_snapshot_s3.bucket}"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "arn:aws:s3:::${local.etcd_snapshot_s3.bucket}/${local.etcd_snapshot_s3.folder}/*"
+      },
+    ]
+  })
 }
 
 # One instance per control-plane node; key "0" is genesis. The precondition fails plan

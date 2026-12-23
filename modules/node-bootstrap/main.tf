@@ -511,6 +511,7 @@ locals {
         content     = base64encode(local.graceful_shutdown_logind_config)
       },
     ],
+    local.etcd_snapshot_files,
     !(local.render_argocd && local.platform_app_enabled) ? [] : [{
       path        = "/opt/kube-compute/manifests/10-platform-app.yaml"
       permissions = "0600"

@@ -41,6 +41,7 @@ variables {
     for c in range(1) : "-----BEGIN CERTIFICATE-----\n${join("\n", [for i in range(17) : base64sha512("ca-${c}-${i}")])}\n-----END CERTIFICATE-----"
   ])
   platform_extra_helm_parameters = { for i in range(5) : "global.parameter${i}" => "value-${base64sha512("p${i}")}" }
+  etcd_snapshot_s3               = { bucket = "kube-compute-etcd-snapshots", folder = "site-a/heavy" }
   platform_helm_values_object = {
     tolerations = [for i in range(6) : { key = "key-${i}", operator = "Exists", effect = "NoSchedule" }]
   }

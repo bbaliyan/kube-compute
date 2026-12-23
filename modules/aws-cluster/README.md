@@ -311,6 +311,10 @@ Whoever runs the destroy needs `ec2:DescribeVolumes` and `ec2:DeleteVolume`.
 
 Callers of `aws-control-plane` without `aws-cluster` keep every data volume on destroy.
 
+## etcd snapshots off the node
+
+Set `etcd_snapshot_s3` to copy the etcd snapshots of every server to an S3 bucket. Without it, a cluster that loses all its servers cannot come back. The snapshots do not hold the data in persistent volumes. See [etcd backup and restore](https://github.com/bbaliyan/kube-compute/blob/main/docs/etcd-backup-and-restore.md).
+
 ## User data changes
 
 Most inputs end up in a node's user data: Helm parameters, names,
@@ -367,6 +371,7 @@ the instances it launches later.
 | <a name="input_control_plane_subnets"></a> [control\_plane\_subnets](#input\_control\_plane\_subnets) | Map of availability zone -> subnet id for control-plane placement, required when control\_plane\_count > 1. Ignored when control\_plane\_count = 1 — use subnet\_id/subnet\_name instead. | `map(string)` | `null` | no |
 | <a name="input_dns_servers"></a> [dns\_servers](#input\_dns\_servers) | Upstream DNS resolver IPs. They give kubelet a resolv-conf with no search domain, so a node search domain cannot match the wildcard cluster record. Null keeps the kubelet default. 169.254.169.253 is the Amazon-provided resolver. | `list(string)` | `null` | no |
 | <a name="input_endpoint_mode"></a> [endpoint\_mode](#input\_endpoint\_mode) | How joining nodes reach the registration endpoint once control\_plane\_count > 1 (ignored for control\_plane\_count = 1): "loadbalancer" (default) creates an internal NLB; "dns" creates Route53 multivalue-answer A records; "static" uses static\_registration\_address verbatim. | `string` | `"loadbalancer"` | no |
+| <a name="input_etcd_snapshot_s3"></a> [etcd\_snapshot\_s3](#input\_etcd\_snapshot\_s3) | Copies the scheduled etcd snapshots of every server to one folder of an S3 bucket. folder defaults to cluster\_name. endpoint is host or host:port of an S3-compatible store. retention counts the snapshots of all servers together. The node role gets access. Null keeps snapshots on the servers only. | <pre>object({<br/>    bucket    = string<br/>    folder    = optional(string)<br/>    region    = optional(string)<br/>    endpoint  = optional(string)<br/>    schedule  = optional(string, "0 */12 * * *")<br/>    retention = optional(number, 30)<br/>  })</pre> | `null` | no |
 | <a name="input_external_dns_hosted_zone_ids"></a> [external\_dns\_hosted\_zone\_ids](#input\_external\_dns\_hosted\_zone\_ids) | Route53 hosted zone IDs that external-dns may change through its own pod identity role. An empty list creates no role: external-dns keeps using the node role. | `list(string)` | `[]` | no |
 | <a name="input_external_secrets_ssm_path_prefixes"></a> [external\_secrets\_ssm\_path\_prefixes](#input\_external\_secrets\_ssm\_path\_prefixes) | SSM parameter path prefixes, such as /platform/, that External Secrets may read through its own pod identity role. Each starts with a slash. An empty list creates no role: External Secrets keeps using the node role. | `list(string)` | `[]` | no |
 | <a name="input_external_secrets_ssm_region"></a> [external\_secrets\_ssm\_region](#input\_external\_secrets\_ssm\_region) | Region of the SSM parameters that the External Secrets role may read. Null uses aws\_region. The platform secret stores must use the same region. | `string` | `null` | no |
@@ -419,6 +424,7 @@ the instances it launches later.
 | <a name="output_cluster_ip"></a> [cluster\_ip](#output\_cluster\_ip) | Genesis control-plane node's private IP. |
 | <a name="output_cluster_name"></a> [cluster\_name](#output\_cluster\_name) | Cluster name passed to the module. |
 | <a name="output_cluster_security_group_id"></a> [cluster\_security\_group\_id](#output\_cluster\_security\_group\_id) | Self-referencing security group id shared by every cluster member. |
+| <a name="output_cluster_token"></a> [cluster\_token](#output\_cluster\_token) | Shared secret that joins a server to the cluster (the RKE2 token). It also decrypts etcd snapshots, so a restore on a new host needs it. Workers use the agent token instead. |
 | <a name="output_control_plane_node_refs"></a> [control\_plane\_node\_refs](#output\_control\_plane\_node\_refs) | Map of control-plane node name -> {instance\_id, provider}. |
 | <a name="output_effective_ami_id"></a> [effective\_ami\_id](#output\_effective\_ami\_id) | AMI ID actually used for the control-plane node(s) (os\_image\_ami\_id, or the os\_image\_name lookup). |
 | <a name="output_hosted_zone_id"></a> [hosted\_zone\_id](#output\_hosted\_zone\_id) | Route53 zone the cluster's records live in, or null when no domain is configured. |

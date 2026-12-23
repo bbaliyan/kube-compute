@@ -325,3 +325,31 @@ variable "iscsi_initiator_prefix" {
     error_message = "iscsi_initiator_prefix must look like iqn.2026-01.test.example (iqn, year-month, reversed domain in lowercase)."
   }
 }
+
+variable "etcd_snapshot_s3" {
+  description = "Copies the scheduled etcd snapshots of every server to one folder of an S3 bucket. folder defaults to cluster_name. endpoint is host or host:port of an S3-compatible store. retention counts the snapshots of all servers together. Null keeps snapshots on the server disks only."
+  type = object({
+    bucket    = string
+    folder    = optional(string)
+    region    = optional(string)
+    endpoint  = optional(string)
+    schedule  = optional(string, "0 */12 * * *")
+    retention = optional(number, 30)
+  })
+  default = null
+
+  validation {
+    condition     = var.etcd_snapshot_s3 == null || var.etcd_snapshot_s3_credentials != null
+    error_message = "etcd_snapshot_s3 needs etcd_snapshot_s3_credentials on Proxmox: a VM has no instance role."
+  }
+}
+
+variable "etcd_snapshot_s3_credentials" {
+  description = "Key pair for etcd_snapshot_s3, required with it: a VM has no instance role. Give it access to the one bucket only. Sensitive: supply it from a secret store, never committed. It reaches the servers in the cloud-init snippet, like the join tokens."
+  type = object({
+    access_key = string
+    secret_key = string
+  })
+  default   = null
+  sensitive = true
+}

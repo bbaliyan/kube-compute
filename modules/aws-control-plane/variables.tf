@@ -361,3 +361,16 @@ variable "attach_ebs_csi_policy" {
   type        = bool
   default     = true
 }
+
+variable "etcd_snapshot_s3" {
+  description = "Copies the scheduled etcd snapshots of every server to one folder of an S3 bucket. folder defaults to cluster_name. endpoint is host or host:port of an S3-compatible store. retention counts the snapshots of all servers together. The node role gets access. Null keeps snapshots on the servers only."
+  type = object({
+    bucket    = string
+    folder    = optional(string)
+    region    = optional(string)
+    endpoint  = optional(string)
+    schedule  = optional(string, "0 */12 * * *")
+    retention = optional(number, 30)
+  })
+  default = null
+}

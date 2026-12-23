@@ -51,7 +51,7 @@ output "proxmox_node" {
 }
 
 output "cluster_token" {
-  description = "Shared secret used to join a server to the cluster."
+  description = "Shared secret that joins a server to the cluster (the RKE2 token). It also decrypts etcd snapshots, so a restore on a new host needs it. Workers use the agent token instead."
   value       = module.control_plane.cluster_token
   sensitive   = true
 }

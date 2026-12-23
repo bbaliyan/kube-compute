@@ -205,6 +205,9 @@ module "node_bootstrap" {
   dns_servers       = var.dns_servers
   graceful_shutdown = var.graceful_shutdown
   os_auto_updates   = var.os_auto_updates
+
+  etcd_snapshot_s3             = var.etcd_snapshot_s3
+  etcd_snapshot_s3_credentials = var.etcd_snapshot_s3_credentials
 }
 
 # The hostname is a key in node-bootstrap's own cloud-config, so it cannot drift from the
