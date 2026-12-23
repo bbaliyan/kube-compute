@@ -106,25 +106,33 @@ state.
 
 ### If a server does not join
 
+> **Warning:** Do not replace a server that holds the only copy of the etcd data. If no other server answers `kubectl`, go to "Start a new cluster on purpose" first.
+
 1. Read `/var/log/kube-compute-bootstrap.log` on the node.
-2. If the log says that no other server answered, restore the path to the other servers. Verify DNS, routes and firewall rules.
-3. If the log says `duplicate node name found`, the old Kubernetes node still exists. Step 4 removes it.
-4. If the Kubernetes node exists, delete it: `kubectl delete node <node>`.
-5. Replace the node again: `tofu apply -replace='<address>'`.
+2. If the log says that no other server answered, restore the path to the other servers. Verify DNS, routes and firewall rules. Then go to step 5.
+3. If the log says `duplicate node name found`, etcd still has a member with the name of this node. Remove the dead member:
+   1. Verify that the old machine is off or deleted.
+   2. Verify that the other servers hold the quorum: `kubectl get --raw /readyz/etcd` must print `ok`.
+   3. Delete the old Kubernetes node: `kubectl delete node <node>`. RKE2 then removes its etcd member.
+4. If the log has no join error, search the etcd log on the node: `sudo grep -r 'permanently removed' /var/log/pods`. A match means that etcd removed this node because it did not catch up within 5 minutes. The node keeps the old data and restarts for ever as a member that no longer exists. Only a replacement cures it.
+5. If the Kubernetes node still exists, delete it: `kubectl delete node <node>`.
+6. Replace the node: `tofu apply -replace='<address>'`.
 
 ### Start a new cluster on purpose
 
-A multi-node cluster needs this in two cases. The first apply failed before the first server
-was Ready, or all servers are lost.
+A multi-node cluster needs this in two cases. The first apply failed after it created the
+server token and before the first server was Ready, or all servers are lost.
 
-If the lost cluster has an etcd snapshot, do not use this procedure. A restore needs the old
-server token: see [etcd backup and restore](https://github.com/bbaliyan/kube-compute/blob/main/docs/etcd-backup-and-restore.md#restore-after-the-loss-of-all-servers).
+> **Warning:** The new cluster is empty. The etcd data of the old one is lost. If you find any of that data in steps 1 to 3, stop here. To restore a snapshot you need the old server token, so do not replace it: see [etcd backup and restore](https://github.com/bbaliyan/kube-compute/blob/main/docs/etcd-backup-and-restore.md#restore-after-the-loss-of-all-servers).
 
-> **Warning:** The new cluster is empty. The etcd data of the old one is lost.
+If no server was ever created, start at step 5.
 
-1. Verify that no server of the old cluster runs etcd.
-2. If the cluster uses pod identity, delete `keys.json` from the keys bucket. The new cluster has a new signing key.
-3. Replace the server token and every control-plane node in one apply. For three nodes on AWS, `<cp>` is the address of the control-plane module:
+1. Look for etcd data on every server, also on one that does not answer `kubectl`: `sudo ls /var/lib/rancher/rke2/server/db/etcd/member`.
+2. Look for a disk that you can recover: a stopped machine, a detached volume or a backup of a root disk.
+3. Look for an etcd snapshot: in `/var/lib/rancher/rke2/server/db/snapshots` on every server, and in every place where you copy snapshots.
+4. Stop every old server. Verify in the console of the provider that each one is off. A server that still runs would keep the old cluster alive beside the new one.
+5. If the cluster uses pod identity, delete `keys.json` from the keys bucket. The new cluster has a new signing key.
+6. Replace the server token and every control-plane node in one apply. For three nodes on AWS, `<cp>` is the address of the control-plane module:
 
    ```sh
    tofu apply \
@@ -134,8 +142,8 @@ server token: see [etcd backup and restore](https://github.com/bbaliyan/kube-com
      -replace='<cp>.aws_instance.control_plane["2"]'
    ```
 
-   On Proxmox, the nodes are `<cp>.proxmox_virtual_environment_vm.control_plane["0"]` and so on.
-4. Replace every worker that joined the old cluster.
+   On Proxmox, the nodes are `<cp>.proxmox_virtual_environment_vm.control_plane["0"]` and so on. A node that does not exist yet is created.
+7. Replace every worker that joined the old cluster.
 
 ## Watching progress
 
@@ -208,7 +216,7 @@ The module writes the `platform` Application at first boot. An existing cluster 
 
 This module renders the user data. Its callers decide what a change does to a node that already runs. Every input of this module is in the user data, so a change to any of them is a user data change. So is a module upgrade that changes the render.
 
-cloud-init reads the user data only at the first boot. A running node never applies a change to it.
+cloud-init applies the user data only at the first boot. A running node never applies a change to it. On AWS, the instance ID never changes, so cloud-init knows the node. On Proxmox, a new snippet changes the instance ID at the next cold start. There, the vendor data sets `manual_cache_clean`, so cloud-init keeps the instance that it has. A Proxmox node made by an earlier release needs one command first. See "Protect a node that was made without `manual_cache_clean`" in the `proxmox-control-plane` README.
 
 The control-plane modules (`aws-control-plane`, `proxmox-control-plane`) and `aws-static-node` treat a change the same way on both providers: the node keeps running. On AWS, the instance keeps the user data it booted with. On Proxmox, the snippet on storage gets the new content, but the VM is not replaced.
 

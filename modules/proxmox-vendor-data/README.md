@@ -4,9 +4,12 @@ Renders the cloud-init vendor data that every Proxmox VM of a cluster shares. It
 
 The document:
 
+- keeps cloud-init from running the first boot again when a snippet changes (`manual_cache_clean`),
 - makes the systemd journal persistent, so the log of a boot that hangs survives a reset,
 - adds `ssh_authorized_keys` to the default cloud user, when the keys are set,
 - enables the QEMU guest agent and a login on the serial console `ttyS0`.
+
+Before you make a template from such a VM, run `cloud-init clean` in it. Without that, the clones never run their first boot.
 
 It is built with `yamlencode`, so an SSH key is always a valid YAML string.
 

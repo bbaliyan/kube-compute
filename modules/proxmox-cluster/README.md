@@ -218,6 +218,8 @@ apply the change. To apply it, replace the VM on purpose with `tofu apply -repla
 See proxmox-control-plane's "A change to the user data of a running node" for the
 addresses and the steps. `node_pools` workers keep running in the same way.
 
+> **Warning:** Before you upgrade a cluster made by an earlier release, follow "Protect a node that was made without `manual_cache_clean`" in the same README, on every node. Without it, a cold start after the upgrade runs the first boot of the node again.
+
 ## Input notes
 
 These notes hold the reasons behind some input descriptions.

@@ -81,14 +81,28 @@ resource "random_password" "server_token" {
   # new_cluster. A token from an earlier release has no keepers and keeps none.
   keepers = { created_at = plantimestamp() }
 
+  # Created last before the servers. If one of these fails, no token exists, and the next
+  # apply still starts the cluster.
+  depends_on = [
+    proxmox_virtual_environment_file.network_data,
+    proxmox_virtual_environment_file.vendor_data,
+    proxmox_virtual_environment_firewall_ipset.cluster,
+  ]
+
   lifecycle {
-    ignore_changes = [keepers]
+    # Every change to a random_password makes a new password. An import, for example, records
+    # other settings than these. Only -replace may change the token.
+    ignore_changes = all
   }
 }
 
 resource "random_password" "agent_token" {
   length  = 48
   special = false
+
+  lifecycle {
+    ignore_changes = all # As for the server token: a new value locks out every new worker.
+  }
 }
 
 resource "proxmox_virtual_environment_firewall_ipset" "cluster" {
@@ -341,7 +355,7 @@ resource "proxmox_virtual_environment_vm" "control_plane" {
     # rebuilds every control-plane node and etcd member. See the README for
     # the rolling replacement.
     # New snippet content replaces the file resource, and its unknown id would
-    # then replace the running VM, which reads the snippet at first boot only.
+    # then replace the running VM, which applies the snippet at its first boot only.
     ignore_changes = [
       clone,
       initialization[0].user_data_file_id,
