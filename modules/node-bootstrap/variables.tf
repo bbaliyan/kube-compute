@@ -34,7 +34,7 @@ variable "set_hostname" {
 }
 
 variable "node_role" {
-  description = "Bootstrap role this node is being installed for: 'server-init' (first control-plane node — forms the etcd cluster), 'server-join' (an additional control-plane node), or 'worker' (joins as an agent only, no control plane)."
+  description = "Bootstrap role this node is being installed for: 'server-init' (always starts a new etcd cluster), 'server-join' (joins a live cluster and never starts one), or 'worker' (joins as an agent only, no control plane)."
   type        = string
   validation {
     condition     = contains(["server-init", "server-join", "worker"], var.node_role)
@@ -63,15 +63,27 @@ variable "cluster_agent_token" {
 }
 
 variable "registration_address" {
-  description = "IP or FQDN of the existing cluster's registration endpoint (a control plane's registration_address output). Required for server-join and worker. Optional for server-init: if set, the node probes it at boot and joins the cluster that answers (rejoin probe)."
+  description = "IP or FQDN of the existing cluster's registration endpoint (a control plane's registration_address output). Required for worker, and for server-join unless rejoin_probe_addresses is set. Not allowed for server-init, which joins nothing."
   type        = string
   default     = null
+  validation {
+    condition     = var.node_role != "server-init" || var.registration_address == null
+    error_message = "node_role server-init always starts a new cluster, so it takes no registration_address. Use server-join for a server that must join a live cluster, a replaced first server included."
+  }
+  validation {
+    condition     = var.node_role != "server-join" || var.registration_address != null || length(var.rejoin_probe_addresses) > 0
+    error_message = "node_role server-join needs registration_address or rejoin_probe_addresses: without an address RKE2 starts a new cluster."
+  }
 }
 
 variable "rejoin_probe_addresses" {
-  description = "IPs or FQDNs a server-init node probes in order before it starts etcd. It joins the first cluster that answers and initializes a new one only if none does. Use it when registration_address points at the node itself. Empty (the default) probes registration_address."
+  description = "IPs or FQDNs that a server-join node probes in order, its own IP left out. It joins the first server that answers and stops if none does. Use it for a replaced first server, whose join address can be the node itself. Empty (the default) joins registration_address."
   type        = list(string)
   default     = []
+  validation {
+    condition     = var.node_role != "server-init" || length(var.rejoin_probe_addresses) == 0
+    error_message = "node_role server-init always starts a new cluster and probes nothing. Use server-join for a replaced first server."
+  }
 }
 
 variable "agent_token" {

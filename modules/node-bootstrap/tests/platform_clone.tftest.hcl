@@ -69,7 +69,8 @@ run "a_commit_sha_reaches_node_env_unchanged" {
 run "a_joining_server_clones_nothing" {
   command = plan
   variables {
-    node_role = "server-join"
+    node_role            = "server-join"
+    registration_address = "10.0.0.10"
   }
   assert {
     condition = anytrue([
@@ -136,6 +137,7 @@ run "a_joining_server_needs_no_repo" {
   command = plan
   variables {
     node_role                 = "server-join"
+    registration_address      = "10.0.0.10"
     gitops_platform_enabled   = false
     gitops_workloads_repo_url = null
   }
@@ -227,11 +229,8 @@ run "argocd_is_applied_from_the_clone_after_ready" {
   }
 }
 
-run "the_rke2_skew_check_compares_the_image_with_the_platform_and_the_api_server" {
+run "the_rke2_skew_check_compares_the_image_with_the_platform" {
   command = plan
-  variables {
-    rejoin_probe_addresses = ["10.0.0.9"]
-  }
   assert {
     condition = (
       strcontains(local.bootstrap_program, "image=\"$(rke2 --version | awk 'NR == 1 {print $3}')\"")
@@ -239,12 +238,23 @@ run "the_rke2_skew_check_compares_the_image_with_the_platform_and_the_api_server
       && strcontains(local.bootstrap_program, "local image image_minor target_minor newest")
       && strcontains(local.bootstrap_program, "check_rke2_skew \"$PLATFORM_K8S_VERSION\"")
       && strcontains(local.bootstrap_program, "awk '$1 == \"k8sVersion:\" {print $2}' \"$PLATFORM_DIR/platform/platform-versions/values.yaml\"")
-      && strcontains(local.bootstrap_program, "check_rke2_skew \"$API_VERSION\" \"the API server\"")
     )
-    error_message = "bootstrap.sh must compare rke2 --version with k8sVersion from the clone on the genesis node, and with the API server version on a joining server"
+    error_message = "bootstrap.sh must compare rke2 --version with k8sVersion from the clone on the genesis node"
   }
   assert {
     condition     = length(split("check_rke2_skew \"$PLATFORM_K8S_VERSION\"", local.bootstrap_program)[0]) < length(split("systemctl enable --now rke2-server.service", local.bootstrap_program)[0])
     error_message = "the skew check must stop the boot before RKE2 starts"
+  }
+}
+
+run "the_rke2_skew_check_of_a_joining_server_reads_the_api_server" {
+  command = plan
+  variables {
+    node_role              = "server-join"
+    rejoin_probe_addresses = ["10.0.0.9"]
+  }
+  assert {
+    condition     = strcontains(local.bootstrap_program, "check_rke2_skew \"$API_VERSION\" \"the API server\"")
+    error_message = "a joining server must compare rke2 --version with the API server version"
   }
 }

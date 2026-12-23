@@ -81,14 +81,15 @@ The address comes from the provider:
   template update of a three-node cluster on DHCP.
 
 
-On a multi-node cluster, the first control-plane node probes the live cluster at boot. If
-the cluster answers, the node joins it. If not, the node initializes a new cluster. On AWS
-it probes `registration_address`. On Proxmox its own join address points back at itself.
-So the first node resolves the cluster name `api.<cluster>.<cluster_domain>`, skips its
-own IP and probes each IP that remains. It repeats the probe for about 60 seconds.
+The first apply starts the cluster on the first control-plane node. It needs no extra input.
+On a multi-node cluster, every later plan renders the first node as a joining node. So a
+replaced first node must find a peer, and it cannot start a second cluster. On AWS it probes
+`registration_address`. On Proxmox its own join address points back at itself. So the first
+node resolves the cluster name `api.<cluster>.<cluster_domain>`, skips its own IP and probes
+each IP that remains. It repeats the probe for 5 minutes.
 
-If no probed address answers, the node initializes a new cluster. So do not replace the first
-node in the same apply as every other control-plane node. Any HTTPS service that answers at a
+If no probed address answers, the node stops. See [`node-bootstrap`'s
+README](modules/node-bootstrap/README.md#start-or-join). Any HTTPS service that answers at a
 peer IP can start a join attempt, so each peer IP must belong to a control-plane node only.
 
 On Proxmox a new `proxmox_template_vm_id` reaches only new VMs and VMs that you replace, so one

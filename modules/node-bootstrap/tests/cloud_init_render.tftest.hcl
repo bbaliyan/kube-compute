@@ -26,7 +26,6 @@ run "server_init_payload_is_valid_cloud_config" {
     cluster_fqdn_suffix      = "test.example"
     extra_tls_sans           = ["*.test.example"]
     gitops_platform_repo_url = "https://example.test/platform.git"
-    registration_address     = "api.test.example"
   }
 
   assert {
@@ -69,7 +68,7 @@ run "server_init_payload_is_valid_cloud_config" {
   # in the program would only catch the half that goes missing there.
   assert {
     condition = alltrue([
-      for k in keys(local.node_config_values) :
+      for k in setsubtract(keys(local.node_config_values), ["REGISTRATION_ADDRESS", "REJOIN_PROBE_ADDRESSES"]) :
       strcontains(local.bootstrap_program, k)
     ])
     error_message = "every key node.env defines must be read by the bootstrap program, or the two halves of the boot have drifted apart"
@@ -390,8 +389,6 @@ run "server_join_uses_the_staggered_self_healing_join" {
     cluster_token        = "SUPERSECRETTOKEN123"
   }
 
-  # The staggered self-healing join loop lives in the bootstrap program, gated on
-  # this one value; what a joining server must not inherit is genesis work.
   assert {
     condition = anytrue([
       for f in yamldecode(output.cloud_init_user_data).write_files :
@@ -399,11 +396,7 @@ run "server_join_uses_the_staggered_self_healing_join" {
       strcontains(base64decode(f.content), "PLATFORM_REQUIRED_FILES=''")
       if f.path == "/opt/kube-compute/node.env"
     ])
-    error_message = "a joining server must be marked as one — the program keys its staggered self-healing join, and its skip of the genesis Cilium and Argo CD applies, on the role"
-  }
-  assert {
-    condition     = strcontains(local.bootstrap_program, "join-race exhausted after 6 attempts")
-    error_message = "the bootstrap program must keep the self-healing join retry loop — etcd admits one non-voting learner at a time, so a concurrent join must wipe local server state and retry"
+    error_message = "a joining server must be marked as one — the program keys its skip of the genesis Cilium and Argo CD applies on the role"
   }
 }
 
@@ -434,26 +427,6 @@ run "registry_mirror_pins_containerd_tls_to_the_trusted_ca" {
       "/etc/pki/ca-trust/source/anchors/trusted-ca.crt"
     )
     error_message = "trusted_ca_pem must be written to the OS trust anchors directory"
-  }
-}
-
-# The AWS path: a server-init node with only registration_address set probes that
-# one address, exactly as before the probe list existed.
-run "server_init_probes_registration_address_by_default" {
-  command = apply
-  variables {
-    node_role            = "server-init"
-    registration_address = "nlb.example.com"
-    cluster_token        = "t"
-  }
-
-  assert {
-    condition = anytrue([
-      for f in yamldecode(output.cloud_init_user_data).write_files :
-      strcontains(base64decode(f.content), "REJOIN_PROBE_ADDRESSES='nlb.example.com'")
-      if f.path == "/opt/kube-compute/node.env"
-    ])
-    error_message = "a server-init node with no explicit probe list must probe registration_address"
   }
 }
 

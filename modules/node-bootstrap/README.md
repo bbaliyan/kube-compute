@@ -73,10 +73,6 @@ module version does not change it. To move a running cluster to `stable`:
 
 ### Upgrade order
 
-A first server probes `REJOIN_PROBE_ADDRESSES` for a live cluster before it starts etcd
-(the `rejoin_probe_addresses` input). If it finds one, it becomes a joining server. It
-skips Cilium, the extra server manifests, Argo CD and the Applications.
-
 1. Rebuild the node image with git, and without a baked Cilium or Argo CD manifest.
 2. Move the module to the new version.
 
@@ -88,6 +84,66 @@ about 6 minutes, the file stays and the log shows a warning. The first server re
 file even when GitOps is off.
 
 Existing clusters do not change until a node is replaced.
+
+## Start or join
+
+A server with no join address starts a new etcd cluster. If the cluster already exists, that
+splits it. A node cannot tell a lost cluster from one that it cannot reach. So the plan
+decides, and not the node:
+
+- `node_role = "server-init"` always starts a new cluster. It takes no join address.
+- `node_role = "server-join"` never starts one. With `rejoin_probe_addresses` it looks for a
+  live server for 5 minutes, and stops if none answers.
+
+The control-plane modules pick the role of the first server. The server token stands for the
+cluster. In the plan that creates the token, the first server starts the cluster. In every
+later plan, it joins. A cluster with one control-plane node has no peer, so its node always
+starts a cluster.
+
+RKE2 repeats a join itself while the server does not answer or another member is still
+joining. The boot program waits 15 minutes for the node to be Ready. It never deletes server
+state.
+
+### If a server does not join
+
+> **Warning:** Do not replace a server that holds the only copy of the etcd data. If no other server answers `kubectl`, go to "Start a new cluster on purpose" first.
+
+1. Read `/var/log/kube-compute-bootstrap.log` on the node.
+2. If the log says that no other server answered, restore the path to the other servers. Verify DNS, routes and firewall rules. Then go to step 5.
+3. If the log says `duplicate node name found`, etcd still has a member with the name of this node. Remove the dead member:
+   1. Verify that the old machine is off or deleted.
+   2. Verify that the other servers hold the quorum: `kubectl get --raw /readyz/etcd` must print `ok`.
+   3. Delete the old Kubernetes node: `kubectl delete node <node>`. RKE2 then removes its etcd member.
+4. If the log has no join error, search the etcd log on the node: `sudo grep -r 'permanently removed' /var/log/pods`. A match means that etcd removed this node because it did not catch up within 5 minutes. The node keeps the old data and restarts for ever as a member that no longer exists. Only a replacement cures it.
+5. If the Kubernetes node still exists, delete it: `kubectl delete node <node>`.
+6. Replace the node: `tofu apply -replace='<address>'`.
+
+### Start a new cluster on purpose
+
+A multi-node cluster needs this in two cases. The first apply failed after it created the
+server token and before the first server was Ready, or all servers are lost.
+
+> **Warning:** The new cluster is empty. The etcd data of the old one is lost. If you find any of that data in steps 1 to 3, stop here and use the [RKE2 restore procedure](https://docs.rke2.io/datastore/backup_restore).
+
+If no server was ever created, start at step 5.
+
+1. Look for etcd data on every server, also on one that does not answer `kubectl`: `sudo ls /var/lib/rancher/rke2/server/db/etcd/member`.
+2. Look for a disk that you can recover: a stopped machine, a detached volume or a backup of a root disk.
+3. Look for an etcd snapshot: in `/var/lib/rancher/rke2/server/db/snapshots` on every server, and in every place where you copy snapshots.
+4. Stop every old server. Verify in the console of the provider that each one is off. A server that still runs would keep the old cluster alive beside the new one.
+5. If the cluster uses pod identity, delete `keys.json` from the keys bucket. The new cluster has a new signing key.
+6. Replace the server token and every control-plane node in one apply. For three nodes on AWS, `<cp>` is the address of the control-plane module:
+
+   ```sh
+   tofu apply \
+     -replace='<cp>.random_password.server_token' \
+     -replace='<cp>.aws_instance.control_plane["0"]' \
+     -replace='<cp>.aws_instance.control_plane["1"]' \
+     -replace='<cp>.aws_instance.control_plane["2"]'
+   ```
+
+   On Proxmox, the nodes are `<cp>.proxmox_virtual_environment_vm.control_plane["0"]` and so on. A node that does not exist yet is created.
+7. Replace every worker that joined the old cluster.
 
 ## Watching progress
 
@@ -108,7 +164,7 @@ apply to the node's role and writes the result to `/opt/kube-compute/bootstrap.s
 role is never in the file:
 
 - Core steps depend on the role. A server runs `node-config-server`, the start and wait
-  steps for servers and the skew check. An agent runs `node-config-agent`, `start-agent`
+  steps for servers and the skew check. A replaced first server also runs `rejoin-probe`. An agent runs `node-config-agent`, `start-agent`
   and `wait-ready-agent`.
 - Genesis steps (`platform-clone`, `genesis-cilium-manifest`, `genesis-cilium-handoff`,
   `genesis-argocd`, `genesis-extra-manifests`) are in the program only on the first
@@ -303,16 +359,16 @@ reads to report that a node needs a reboot. False leaves the node's packages as 
 | <a name="input_node_fqdn_label"></a> [node\_fqdn\_label](#input\_node\_fqdn\_label) | Optional override for the leftmost fqdn label (before cluster\_fqdn\_suffix). Null (the default) uses node\_name. The fqdn suffix already carries the cluster name, so a cluster-name prefix here is redundant. | `string` | `null` | no |
 | <a name="input_node_labels"></a> [node\_labels](#input\_node\_labels) | Extra node-label: entries applied at rke2 install time, e.g. { "topology.kubernetes.io/zone" = "eu-west-1a" }. Only meaningful for node\_role = worker. | `map(string)` | `{}` | no |
 | <a name="input_node_name"></a> [node\_name](#input\_node\_name) | Unique per-node name, set as this node's cloud-init hostname (and fqdn, when cluster\_fqdn\_suffix is set). RKE2/kubelet defaults the registered Kubernetes node name to the OS hostname, so every node in a multi-node cluster MUST get a distinct value here. | `string` | n/a | yes |
-| <a name="input_node_role"></a> [node\_role](#input\_node\_role) | Bootstrap role this node is being installed for: 'server-init' (first control-plane node — forms the etcd cluster), 'server-join' (an additional control-plane node), or 'worker' (joins as an agent only, no control plane). | `string` | n/a | yes |
+| <a name="input_node_role"></a> [node\_role](#input\_node\_role) | Bootstrap role this node is being installed for: 'server-init' (always starts a new etcd cluster), 'server-join' (joins a live cluster and never starts one), or 'worker' (joins as an agent only, no control plane). | `string` | n/a | yes |
 | <a name="input_node_taints"></a> [node\_taints](#input\_node\_taints) | Extra node-taint entries applied at RKE2 install time, each a full 'key=value:Effect' string (e.g. ['dedicated=true:NoSchedule']). Only for node\_role = worker; server roles use control\_plane\_taint. Only a taint keeps other pods off a node. | `list(string)` | `[]` | no |
 | <a name="input_os_auto_updates"></a> [os\_auto\_updates](#input\_os\_auto\_updates) | Install OS updates daily with dnf-automatic, without rebooting, once the node has joined. RKE2 packages are excluded, because system-upgrade-controller upgrades them. Also installs yum-utils, whose needs-restarting reports a due reboot. False leaves packages as baked. | `bool` | `true` | no |
 | <a name="input_platform_extra_helm_parameters"></a> [platform\_extra\_helm\_parameters](#input\_platform\_extra\_helm\_parameters) | Additional Helm parameters forwarded verbatim to the kube-platform bootstrap Application. | `map(string)` | `{}` | no |
 | <a name="input_platform_helm_values_object"></a> [platform\_helm\_values\_object](#input\_platform\_helm\_values\_object) | Arbitrary object forwarded to the platform Application as helm.valuesObject. Use for nested values that cannot be expressed as flat helm.parameters strings. | `any` | `null` | no |
 | <a name="input_provider_files"></a> [provider\_files](#input\_provider\_files) | Files that the provider steps need, written by cloud-init before any command runs. Sensitive content is allowed. | <pre>list(object({<br/>    path        = string<br/>    content     = string<br/>    permissions = optional(string, "0644")<br/>  }))</pre> | `[]` | no |
 | <a name="input_provider_steps"></a> [provider\_steps](#input\_provider\_steps) | Boot steps owned by one provider. The provider module builds them, so this module holds no provider logic. Each has a name and cloud-init runcmd commands (a command is a list of strings). They run in order before the module's own commands. | <pre>list(object({<br/>    name     = string<br/>    commands = list(list(string))<br/>  }))</pre> | `[]` | no |
-| <a name="input_registration_address"></a> [registration\_address](#input\_registration\_address) | IP or FQDN of the existing cluster's registration endpoint (a control plane's registration\_address output). Required for server-join and worker. Optional for server-init: if set, the node probes it at boot and joins the cluster that answers (rejoin probe). | `string` | `null` | no |
+| <a name="input_registration_address"></a> [registration\_address](#input\_registration\_address) | IP or FQDN of the existing cluster's registration endpoint (a control plane's registration\_address output). Required for worker, and for server-join unless rejoin\_probe\_addresses is set. Not allowed for server-init, which joins nothing. | `string` | `null` | no |
 | <a name="input_registry_mirror_url"></a> [registry\_mirror\_url](#input\_registry\_mirror\_url) | Optional OCI registry mirror (Nexus/Harbor/Artifactory/any). Null = pull from upstream registries directly. | `string` | `null` | no |
-| <a name="input_rejoin_probe_addresses"></a> [rejoin\_probe\_addresses](#input\_rejoin\_probe\_addresses) | IPs or FQDNs a server-init node probes in order before it starts etcd. It joins the first cluster that answers and initializes a new one only if none does. Use it when registration\_address points at the node itself. Empty (the default) probes registration\_address. | `list(string)` | `[]` | no |
+| <a name="input_rejoin_probe_addresses"></a> [rejoin\_probe\_addresses](#input\_rejoin\_probe\_addresses) | IPs or FQDNs that a server-join node probes in order, its own IP left out. It joins the first server that answers and stops if none does. Use it for a replaced first server, whose join address can be the node itself. Empty (the default) joins registration\_address. | `list(string)` | `[]` | no |
 | <a name="input_service_account_issuer_url"></a> [service\_account\_issuer\_url](#input\_service\_account\_issuer\_url) | Service account token issuer for every server. Sets the kube-apiserver flag service-account-issuer to this exact URL, with no trailing slash. Null keeps the RKE2 default issuer. | `string` | `null` | no |
 | <a name="input_service_account_keys_s3"></a> [service\_account\_keys\_s3](#input\_service\_account\_keys\_s3) | Where the genesis node publishes the public signing keys of the service account issuer: an S3 bucket and its region. It uploads keys.json after the node is Ready. Needs service\_account\_issuer\_url and an AWS node role that may put that one object. Null publishes nothing. | <pre>object({<br/>    bucket = string<br/>    region = string<br/>  })</pre> | `null` | no |
 | <a name="input_set_hostname"></a> [set\_hostname](#input\_set\_hostname) | Whether cloud-init sets hostname and fqdn from node\_name. true (the default) is required for a node with its own render, because RKE2 registers by OS hostname. false omits both keys, for a render shared by several VMs such as an Auto Scaling group. | `bool` | `true` | no |

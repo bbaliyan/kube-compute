@@ -55,3 +55,58 @@ expect 1 "The cluster signing key changed" "stale keys stop the boot" \
 expect 1 "not published and are not served" "the step stops after all tries" \
   "$keys_step" "$keys_setup; SERVED_FROM=99 SERVED_KID=new"
 expect_calls 10 puts "the step tries ten times"
+
+# getent gives two addresses, the first of them this node's own. A clock that sleep moves
+# keeps the runs short. PEER_UP_AT is the time from which the peer answers.
+probe_step=10-rejoin-probe.sh
+probe_setup='
+REJOIN_PROBE_ADDRESSES=api.cluster.test NODE_IP=192.0.2.1
+echo 0 >clock
+date() { cat clock; }
+sleep() { echo $(($(cat clock) + $1)) >clock; }
+getent() { printf "192.0.2.1 STREAM\n192.0.2.1 DGRAM\n192.0.2.2 STREAM\n"; }
+curl() {
+  case "$*" in *192.0.2.1:*) echo self >>self ;; esac
+  if [ "$(cat clock)" -ge "$PEER_UP_AT" ]; then echo 401; else echo 000; return 7; fi
+}
+trap "echo \"target=\$JOIN_TARGET\"" EXIT'
+
+expect 1 "does not start a second cluster" "a first server that finds no peer stops" \
+  "$probe_step" "$probe_setup; PEER_UP_AT=9999"
+expect 0 "target=192.0.2.2" "a first server joins the peer that answers" \
+  "$probe_step" "$probe_setup; PEER_UP_AT=0"
+expect_calls 0 self "a first server never probes itself"
+expect 0 "target=192.0.2.2" "a first server waits for a peer that boots" \
+  "$probe_step" "$probe_setup; PEER_UP_AT=200"
+
+# systemctl fails, as it does when RKE2 exits because the join target is not up yet. The
+# other stubs record a deletion or a stop of the service.
+expect 0 "enable --now --no-block rke2-server.service" "a failed start does not end the join" \
+  51-start-server-join.sh '
+NODE_ROLE=server-join
+hostname() { echo node-1; }
+rm() { echo "rm $*" >>deletions; }
+timeout() { return 1; }
+systemctl() { echo "$*"; [ "$1" != stop ] || echo stop >>deletions; case "$*" in *--no-block*) ;; start*) return 1 ;; esac; }'
+expect_calls 0 deletions "a failed start deletes no server state and stops nothing"
+
+ready_setup='
+KUBECTL=kubectl
+echo 0 >clock
+date() { cat clock; }
+sleep() { echo $(($(cat clock) + $1)) >clock; }
+hostname() { echo node-1; }
+kubectl() {
+  case "$*" in *--request-timeout=10s*) sleep "$KUBECTL_TAKES" ;; *) sleep 3600 ;; esac
+  [ "$(cat clock)" -ge "$READY_AT" ] && echo "node-1 Ready control-plane"
+}
+rm() { echo "rm $*" >>deletions; }
+journalctl() { echo "level=info msg=starting"; echo "etcd cluster join failed: duplicate node name found"; }
+trap "echo \"stopped at \$(cat clock)\"" EXIT'
+expect 0 "node Ready" "a server that needs ten minutes is accepted" \
+  60-wait-ready-server.sh "$ready_setup; KUBECTL_TAKES=0 READY_AT=600"
+expect 1 "duplicate node name found" "a server that never joins stops with the reason from etcd" \
+  60-wait-ready-server.sh "$ready_setup; KUBECTL_TAKES=0 READY_AT=9999"
+expect_calls 0 deletions "a server that never joins keeps its state"
+expect 1 "stopped at 900" "an API server that hangs does not make the wait longer" \
+  60-wait-ready-server.sh "$ready_setup; KUBECTL_TAKES=10 READY_AT=9999"

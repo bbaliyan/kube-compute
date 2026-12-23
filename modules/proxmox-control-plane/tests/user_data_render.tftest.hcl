@@ -55,17 +55,17 @@ run "user_data_is_unchanged" {
   command = apply
 
   assert {
-    condition     = sha256(proxmox_virtual_environment_file.node_init["0"].source_raw[0].data) == "9112d8d4bbff04a1e3b7162ca53c61893a6d9150d6da4b3f64adf1df3591790f"
+    condition     = sha256(proxmox_virtual_environment_file.node_init["0"].source_raw[0].data) == "44cdc78732949e1c7ac90ca32096daea38a62b87fa5820c3a94db1a940c1cd41"
     error_message = "the genesis user data must render as before: got ${try(nonsensitive(sha256(proxmox_virtual_environment_file.node_init["0"].source_raw[0].data)), "?")}"
   }
 
   assert {
-    condition     = sha256(proxmox_virtual_environment_file.node_init["1"].source_raw[0].data) == "3a2daf27443f0837ba3750a5ba253be196644dc9bffd87be84eb8e199cb13a4a"
+    condition     = sha256(proxmox_virtual_environment_file.node_init["1"].source_raw[0].data) == "1b3dfcea88604624e1b5397690c5b0d5604791380484cd9900be2ea440b344ff"
     error_message = "the second node user data must render as before: got ${try(nonsensitive(sha256(proxmox_virtual_environment_file.node_init["1"].source_raw[0].data)), "?")}"
   }
 
   assert {
-    condition     = sha256(proxmox_virtual_environment_file.node_init["2"].source_raw[0].data) == "ba8b05346daabc6a144133f87ccfcb717ee9033bf3e8b439cb491f6093f8be97"
+    condition     = sha256(proxmox_virtual_environment_file.node_init["2"].source_raw[0].data) == "27ab925676437fee23ab9b7c80aef399c733423779df8464bd95dd1ba0aa0a3d"
     error_message = "the third node user data must render as before: got ${try(nonsensitive(sha256(proxmox_virtual_environment_file.node_init["2"].source_raw[0].data)), "?")}"
   }
 }

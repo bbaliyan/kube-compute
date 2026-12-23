@@ -77,10 +77,9 @@ tables). You plug in existing networking, or it falls back to the account's defa
   availability zone behind an internal NLB on 6443 and 9345. They require `control_plane_subnets`,
   a map of AZ -> subnet id spanning at least 3 distinct AZs. Fewer than 3 AZs fails the
   plan with a clear error. `registration_address` becomes the NLB's DNS name. The first
-  control-plane node probes that address at boot. If it is reachable, the node joins the
-  existing quorum. If not, it initializes. RKE2 has no `--cluster-init` flag. The first
-  server is simply the one whose config omits a `server:` join address. So replacing it is
-  always a safe rejoin, never a second initialization.
+  apply starts the cluster on the first control-plane node. A first node that you replace
+  later probes that address and joins the quorum. If nothing answers, it stops and never
+  starts a second cluster. See "Start or join" in the `node-bootstrap` README.
 - **`cluster_type`** — `all_in_one` (default; control-plane node stays schedulable) or
   `dedicated_control_plane` (tainted `CriticalAddonsOnly=true:NoExecute`; for use once
   node pools exist). Derived from this explicit intent, never from node counts — node

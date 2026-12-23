@@ -13,13 +13,11 @@
 # of commands once, in order, and cannot branch on what a command found or wait for a
 # condition. Every step below needs one of these:
 #   - A fact only the booted node has: its IP for node-ip and tls-san (20-node-config-*).
-#   - A choice made from live cluster state. The rejoin probe (10) decides whether this node
-#     starts a new etcd cluster or joins a live one, and may change NODE_ROLE. The steps
-#     that apply to the genesis node only (30, 40, 41, 50, 70, 71) run after that choice.
-#     The skew checks (01, 31) compare the image with a running API server.
-#   - A retry or a wait. A joining server wipes its local state and retries when etcd
-#     refuses a second learner (51). The readiness waits (60, 61) and the CoreDNS wait
-#     before Argo CD (71) poll until the cluster is ready, so a log line means success.
+#   - A choice made from live cluster state. The rejoin probe (10) finds the server that a
+#     replaced first server joins. The skew checks (01, 31) compare the image with a
+#     running API server.
+#   - A wait. The readiness waits (60, 61) and the CoreDNS wait before Argo CD (71) poll
+#     until the cluster is ready, so a log line means success.
 #   - An ordering that cloud-init cannot hold: the Cilium render comes from the platform
 #     ref cloned at boot (30, 40), and RKE2 reads server/manifests only at its first start.
 # The service starts (50, 52) and the cleanup (99) are here so that they run in that order,

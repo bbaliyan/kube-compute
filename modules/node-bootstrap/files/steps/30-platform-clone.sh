@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Genesis only, and after the rejoin probe: a node that became a joining server reads
-# nothing from the platform ref. Host networking works before the CNI exists.
+# Genesis only: a joining server reads nothing from the platform ref. Host networking works before the CNI exists.
 # git has no retry of its own, so the caller loops. A 40-digit hex revision is a commit:
 # a shallow clone by branch or tag cannot fetch it.
 clone_platform() {
