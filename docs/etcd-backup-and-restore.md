@@ -107,7 +107,7 @@ How it works: the module cannot boot a server into a restore. A new first server
 
 > **Warning:** The next step deletes the disk of the old first server, with the snapshots on it. If you can still read that disk, copy `/var/lib/rancher/rke2/server/db/snapshots` first.
 
-8. Create the first server only: `tofu apply -replace='<address>' -target='<address>'`.
+8. Create the first server only: `tofu apply -replace='<address>' -target='<address>'`. On Proxmox, the new VM has no firewall rules until step 23.
 9. Open a root shell on the new server. On AWS, use `aws ssm start-session --target <instance ID>` and then `sudo -i`.
 10. Wait until `/var/log/kube-compute-bootstrap.log` ends with `bootstrap complete`.
 
