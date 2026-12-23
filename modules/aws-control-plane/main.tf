@@ -10,14 +10,37 @@ resource "random_password" "server_token" {
   # new_cluster. A token from an earlier release has no keepers and keeps none.
   keepers = { created_at = plantimestamp() }
 
+  # Created last before the servers. If one of these fails, no token exists, and the next
+  # apply still starts the cluster.
+  depends_on = [
+    var.destroy_after,
+    module.node_iam,
+    aws_lb_listener.control_plane,
+    aws_vpc_security_group_egress_rule.cluster_all,
+    aws_vpc_security_group_egress_rule.load_balancer,
+    aws_vpc_security_group_egress_rule.node_all,
+    aws_vpc_security_group_ingress_rule.cluster_self,
+    aws_vpc_security_group_ingress_rule.load_balancer_clients,
+    aws_vpc_security_group_ingress_rule.load_balancer_cluster,
+    aws_vpc_security_group_ingress_rule.node,
+    aws_vpc_security_group_ingress_rule.node_extra,
+    aws_vpc_security_group_ingress_rule.node_load_balancer,
+  ]
+
   lifecycle {
-    ignore_changes = [keepers]
+    # Every change to a random_password makes a new password. An import, for example, records
+    # other settings than these. Only -replace may change the token.
+    ignore_changes = all
   }
 }
 
 resource "random_password" "agent_token" {
   length  = 48
   special = false
+
+  lifecycle {
+    ignore_changes = all # As for the server token: a new value locks out every new worker.
+  }
 }
 
 locals {
@@ -564,7 +587,7 @@ resource "aws_instance" "control_plane" {
       # size is not knowable until apply -- it carries a generated token -- so this
       # runs at apply and names the input that fixes it.
       condition     = local.inline_user_data_bytes[each.key] <= 16384
-      error_message = "This node's boot payload is larger than EC2 allows in user data (16384 decoded bytes). What travels in it should be per-cluster values, not static content: set trusted_ca_in_image if the node image bakes the CA, and look at what the platform Application's Helm values are carrying."
+      error_message = "This node's boot payload is larger than EC2 allows in user data (16384 decoded bytes). What travels in it should be per-cluster values, not static content: set trusted_ca_in_image if the node image bakes the CA, and look at what the platform Application's Helm values are carrying. If this was the first apply, the server token exists now and no cluster does: before the next apply, read 'Start a new cluster on purpose' in the node-bootstrap README."
     }
 
     precondition {

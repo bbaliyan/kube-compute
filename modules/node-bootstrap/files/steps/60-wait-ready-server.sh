@@ -3,8 +3,9 @@
 # "service started" alone. A joining server waits for the first server and for its turn as etcd
 # learner, so the limit is 15 minutes. RKE2 keeps running after it: the state stays as it is.
 READY=0
-for _ in $(seq 1 180); do
-  if NODE_STATUS="$($KUBECTL get node "$(hostname)" --no-headers 2>/dev/null | awk '{print $2}')" && [[ "$NODE_STATUS" == Ready* ]]; then
+READY_DEADLINE=$(($(date +%s) + 900))
+while [ "$(date +%s)" -lt "$READY_DEADLINE" ]; do
+  if NODE_STATUS="$($KUBECTL --request-timeout=10s get node "$(hostname)" --no-headers 2>/dev/null | awk '{print $2}')" && [[ "$NODE_STATUS" == Ready* ]]; then
     READY=1
     break
   fi

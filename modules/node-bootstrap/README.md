@@ -106,22 +106,33 @@ state.
 
 ### If a server does not join
 
+> **Warning:** Do not replace a server that holds the only copy of the etcd data. If no other server answers `kubectl`, go to "Start a new cluster on purpose" first.
+
 1. Read `/var/log/kube-compute-bootstrap.log` on the node.
-2. If the log says that no other server answered, restore the path to the other servers. Verify DNS, routes and firewall rules.
-3. If the log says `duplicate node name found`, the old Kubernetes node still exists. Step 4 removes it.
-4. If the Kubernetes node exists, delete it: `kubectl delete node <node>`.
-5. Replace the node again: `tofu apply -replace='<address>'`.
+2. If the log says that no other server answered, restore the path to the other servers. Verify DNS, routes and firewall rules. Then go to step 5.
+3. If the log says `duplicate node name found`, etcd still has a member with the name of this node. Remove the dead member:
+   1. Verify that the old machine is off or deleted.
+   2. Verify that the other servers hold the quorum: `kubectl get --raw /readyz/etcd` must print `ok`.
+   3. Delete the old Kubernetes node: `kubectl delete node <node>`. RKE2 then removes its etcd member.
+4. If the log has no join error, search the etcd log on the node: `sudo grep -r 'permanently removed' /var/log/pods`. A match means that etcd removed this node because it did not catch up within 5 minutes. The node keeps the old data and restarts for ever as a member that no longer exists. Only a replacement cures it.
+5. If the Kubernetes node still exists, delete it: `kubectl delete node <node>`.
+6. Replace the node: `tofu apply -replace='<address>'`.
 
 ### Start a new cluster on purpose
 
-A multi-node cluster needs this in two cases. The first apply failed before the first server
-was Ready, or all servers are lost.
+A multi-node cluster needs this in two cases. The first apply failed after it created the
+server token and before the first server was Ready, or all servers are lost.
 
-> **Warning:** The new cluster is empty. The etcd data of the old one is lost.
+> **Warning:** The new cluster is empty. The etcd data of the old one is lost. If you find any of that data in steps 1 to 3, stop here and use the [RKE2 restore procedure](https://docs.rke2.io/datastore/backup_restore).
 
-1. Verify that no server of the old cluster runs etcd.
-2. If the cluster uses pod identity, delete `keys.json` from the keys bucket. The new cluster has a new signing key.
-3. Replace the server token and every control-plane node in one apply. For three nodes on AWS, `<cp>` is the address of the control-plane module:
+If no server was ever created, start at step 5.
+
+1. Look for etcd data on every server, also on one that does not answer `kubectl`: `sudo ls /var/lib/rancher/rke2/server/db/etcd/member`.
+2. Look for a disk that you can recover: a stopped machine, a detached volume or a backup of a root disk.
+3. Look for an etcd snapshot: in `/var/lib/rancher/rke2/server/db/snapshots` on every server, and in every place where you copy snapshots.
+4. Stop every old server. Verify in the console of the provider that each one is off. A server that still runs would keep the old cluster alive beside the new one.
+5. If the cluster uses pod identity, delete `keys.json` from the keys bucket. The new cluster has a new signing key.
+6. Replace the server token and every control-plane node in one apply. For three nodes on AWS, `<cp>` is the address of the control-plane module:
 
    ```sh
    tofu apply \
@@ -131,8 +142,8 @@ was Ready, or all servers are lost.
      -replace='<cp>.aws_instance.control_plane["2"]'
    ```
 
-   On Proxmox, the nodes are `<cp>.proxmox_virtual_environment_vm.control_plane["0"]` and so on.
-4. Replace every worker that joined the old cluster.
+   On Proxmox, the nodes are `<cp>.proxmox_virtual_environment_vm.control_plane["0"]` and so on. A node that does not exist yet is created.
+7. Replace every worker that joined the old cluster.
 
 ## Watching progress
 

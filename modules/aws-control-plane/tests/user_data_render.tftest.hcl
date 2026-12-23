@@ -39,17 +39,17 @@ run "user_data_is_unchanged" {
   command = apply
 
   assert {
-    condition     = sha256(aws_instance.control_plane["0"].user_data_base64) == "0975210f79a4cbd2950839e86613f7ab4154bf6a759f69fe78f75be9de772de9"
+    condition     = sha256(aws_instance.control_plane["0"].user_data_base64) == "dd807c2214f4cc6ab176a45d2f52bbd821b4fa428ffdd288c02c38e612055754"
     error_message = "the genesis user data must render as before: got ${try(nonsensitive(sha256(aws_instance.control_plane["0"].user_data_base64)), "?")}"
   }
 
   assert {
-    condition     = sha256(aws_instance.control_plane["1"].user_data_base64) == "88d1839bb6c9a5bbe5f2aaf8e0e18588f407fd0a57d3d2c97e0e03b08c5bc9cb"
+    condition     = sha256(aws_instance.control_plane["1"].user_data_base64) == "ca9d6132eec643406016d0736a62fba942007b0f73d17d5c655450c81311f16d"
     error_message = "the second node user data must render as before: got ${try(nonsensitive(sha256(aws_instance.control_plane["1"].user_data_base64)), "?")}"
   }
 
   assert {
-    condition     = sha256(aws_instance.control_plane["2"].user_data_base64) == "7a818037eaa9f0555e7ef0e0226cf60c7b0321ef646b6cf912c1a7f05b0a2bed"
+    condition     = sha256(aws_instance.control_plane["2"].user_data_base64) == "ea9285254d6117e2db206dba301b448de79fb2755706c99295592fb64009766d"
     error_message = "the third node user data must render as before: got ${try(nonsensitive(sha256(aws_instance.control_plane["2"].user_data_base64)), "?")}"
   }
 }

@@ -92,12 +92,21 @@ expect_calls 0 deletions "a failed start deletes no server state and stops nothi
 
 ready_setup='
 KUBECTL=kubectl
+echo 0 >clock
+date() { cat clock; }
+sleep() { echo $(($(cat clock) + $1)) >clock; }
 hostname() { echo node-1; }
-kubectl() { echo try >>tries; [ "$(wc -l <tries)" -ge "$READY_AT" ] && echo "node-1 Ready control-plane"; }
+kubectl() {
+  case "$*" in *--request-timeout=10s*) sleep "$KUBECTL_TAKES" ;; *) sleep 3600 ;; esac
+  [ "$(cat clock)" -ge "$READY_AT" ] && echo "node-1 Ready control-plane"
+}
 rm() { echo "rm $*" >>deletions; }
-journalctl() { echo "level=info msg=starting"; echo "etcd cluster join failed: duplicate node name found"; }'
+journalctl() { echo "level=info msg=starting"; echo "etcd cluster join failed: duplicate node name found"; }
+trap "echo \"stopped at \$(cat clock)\"" EXIT'
 expect 0 "node Ready" "a server that needs ten minutes is accepted" \
-  60-wait-ready-server.sh "$ready_setup; READY_AT=120"
+  60-wait-ready-server.sh "$ready_setup; KUBECTL_TAKES=0 READY_AT=600"
 expect 1 "duplicate node name found" "a server that never joins stops with the reason from etcd" \
-  60-wait-ready-server.sh "$ready_setup; READY_AT=9999"
+  60-wait-ready-server.sh "$ready_setup; KUBECTL_TAKES=0 READY_AT=9999"
 expect_calls 0 deletions "a server that never joins keeps its state"
+expect 1 "stopped at 900" "an API server that hangs does not make the wait longer" \
+  60-wait-ready-server.sh "$ready_setup; KUBECTL_TAKES=10 READY_AT=9999"
