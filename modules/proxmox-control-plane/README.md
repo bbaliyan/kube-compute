@@ -141,8 +141,28 @@ No check compares the template's contents with this module's inputs. The templat
 
 A change to any input of `node-bootstrap` (a rotated token, a new registry mirror, a
 different platform revision) does not touch a running VM. The snippet on storage gets
-the new content, and the VM keeps the file id it references. cloud-init reads user
-data only at the first boot, so the running node does not apply the change.
+the new content, and the VM keeps the file id it references. Proxmox gives the new content to
+the VM at its next cold start: a stop and start of the VM, or a restart of the Proxmox host.
+cloud-init ignores it there, because the vendor data sets `manual_cache_clean`. So the node
+does not apply the change.
+
+### Protect a node that was made without `manual_cache_clean`
+
+cloud-init reads this key at the first boot. A node made by an earlier release does not have
+it. After a snippet changes, such a node runs its first boot again at the next cold start:
+it writes its RKE2 configuration again and can start or join a cluster again.
+
+> **Warning:** Do these steps before you apply a new version of this module, and before the next cold start of the VM. Do them on every Proxmox node, control plane and workers.
+
+1. Run this command on the node:
+
+   ```sh
+   echo 'manual_cache_clean: true' | sudo tee /etc/cloud/cloud.cfg.d/99-kube-compute.cfg
+   ```
+
+2. Verify that cloud-init has an instance to keep: `sudo test -f /var/lib/cloud/instance/obj.pkl && echo ok` must print `ok`. If it does not, do not stop the VM. Replace the node.
+
+### Apply a change
 
 To apply a change, replace the VM on purpose. The replaced VM boots with the current
 snippet. Use the steps of "Rolling to a new template", from step 3. They drain the node,

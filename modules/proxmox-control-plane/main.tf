@@ -352,7 +352,7 @@ resource "proxmox_virtual_environment_vm" "control_plane" {
     # rebuilds every control-plane node and etcd member. See the README for
     # the rolling replacement.
     # New snippet content replaces the file resource, and its unknown id would
-    # then replace the running VM, which reads the snippet at first boot only.
+    # then replace the running VM, which applies the snippet at its first boot only.
     ignore_changes = [
       clone,
       initialization[0].user_data_file_id,
