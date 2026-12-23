@@ -363,7 +363,7 @@ variable "autoscaled_nodes" {
 }
 
 variable "orphan_volume_cleanup" {
-  description = "Delete the cluster's dynamically provisioned EBS volumes on destroy, found by their ClusterName tag. Retain volumes are deleted too. False (the default) keeps every data volume, which stays billed. Turn it on for a disposable cluster, and apply before the destroy."
+  description = "On destroy, delete the detached EBS volumes whose tag kube-compute.io/delete-with-cluster holds this cluster's id. A volume without the tag stays. False (the default) keeps every data volume, which stays billed. Turn it on for a disposable cluster, and apply before the destroy."
   type        = bool
   default     = false
 }

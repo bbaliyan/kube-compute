@@ -277,17 +277,37 @@ The volumes that the CSI driver made also stay, because a destroy never deletes 
 They are left detached and billed, and nothing picks them up later. Delete them by hand
 when you no longer need the data. Find them by the tag `ClusterName`.
 
-For a disposable cluster, set `orphan_volume_cleanup = true`. Once the nodes are gone, the
-destroy then deletes every volume that is `available` and has the tag `ClusterName` with
-this cluster's name. The platform chart is expected to apply that tag. The sweep waits first
-for volumes that are still detaching. Whoever runs the destroy needs `ec2:DescribeVolumes`
-and `ec2:DeleteVolume`.
+### Delete the volumes of a disposable cluster
 
-> **Warning:** The sweep also deletes volumes with `reclaimPolicy: Retain`, and the volumes
-> of another cluster in the region that has the same name.
+With `orphan_volume_cleanup = true`, the destroy deletes volumes after the nodes are gone.
+It deletes a volume only if both of these are true:
 
-A destroy uses the value in the state, not the value in the configuration. After you change
-the input or take a version with another default, run `tofu apply` before `tofu destroy`.
+- The volume is `available`. The sweep waits first for volumes that are still detaching.
+- The tag `kube-compute.io/delete-with-cluster` holds the id of this cluster. The id is unique,
+  so a cluster with the same name does not match.
+
+The module passes the id to kube-platform as `clusterId`. kube-platform puts the tag on its
+`ebs-gp3` StorageClass, which has `reclaimPolicy: Delete`. All other volumes stay: those of a
+class without the tag, and those made before the class had it. To include the volumes of your
+own class, add the parameter `tagSpecification_1: "kube-compute.io/delete-with-cluster=<id>"`
+to it. Do not add it to a class with `reclaimPolicy: Retain`.
+
+> **Warning:** The tag records the reclaim policy of the class when the volume was made. If you
+> change a PersistentVolume to `Retain` later, the tag stays and the sweep deletes the volume.
+> Remove the tag: `aws ec2 delete-tags --resources <volume-id> --tags Key=kube-compute.io/delete-with-cluster`.
+
+A destroy uses the value in the state, not the value in the configuration.
+
+1. Set `orphan_volume_cleanup = true`.
+2. Run `tofu apply`.
+3. If a volume without the tag must go too, read the id:
+   `tofu state show 'module.<name>.terraform_data.volume_sweep'`. Then tag the volume:
+   `aws ec2 create-tags --resources <volume-id> --tags Key=kube-compute.io/delete-with-cluster,Value=<id>`.
+4. Run `tofu destroy`.
+
+To keep the volumes, set the input to `false` and run `tofu apply` before `tofu destroy`.
+
+Whoever runs the destroy needs `ec2:DescribeVolumes` and `ec2:DeleteVolume`.
 
 Callers of `aws-control-plane` without `aws-cluster` keep every data volume on destroy.
 
@@ -363,7 +383,7 @@ the instances it launches later.
 | <a name="input_imds_allowed_extra_namespaces"></a> [imds\_allowed\_extra\_namespaces](#input\_imds\_allowed\_extra\_namespaces) | Namespaces whose pods may reach the instance metadata service, on top of the platform's own (kube-system, external-secrets, cluster-autoscaler, external-dns). Other pods are blocked. A pod in the list can read the node's user data and role credentials. | `list(string)` | `[]` | no |
 | <a name="input_ingress_ports"></a> [ingress\_ports](#input\_ingress\_ports) | TCP ports opened on the control-plane security group: 443/80 Traefik, 6443 Kubernetes API. Never add 22 (SSH). | `list(number)` | <pre>[<br/>  80,<br/>  443,<br/>  6443<br/>]</pre> | no |
 | <a name="input_instance_type"></a> [instance\_type](#input\_instance\_type) | EC2 instance type (bundles vCPU + memory) for the control-plane node(s). CPU arch (arm64/x86\_64) is derived from the family prefix for AMI selection. | `string` | `"m7g.medium"` | no |
-| <a name="input_orphan_volume_cleanup"></a> [orphan\_volume\_cleanup](#input\_orphan\_volume\_cleanup) | Delete the cluster's dynamically provisioned EBS volumes on destroy, found by their ClusterName tag. Retain volumes are deleted too. False (the default) keeps every data volume, which stays billed. Turn it on for a disposable cluster, and apply before the destroy. | `bool` | `false` | no |
+| <a name="input_orphan_volume_cleanup"></a> [orphan\_volume\_cleanup](#input\_orphan\_volume\_cleanup) | On destroy, delete the detached EBS volumes whose tag kube-compute.io/delete-with-cluster holds this cluster's id. A volume without the tag stays. False (the default) keeps every data volume, which stays billed. Turn it on for a disposable cluster, and apply before the destroy. | `bool` | `false` | no |
 | <a name="input_os_auto_updates"></a> [os\_auto\_updates](#input\_os\_auto\_updates) | Install OS updates with dnf-automatic on every node, daily, without rebooting. RKE2 packages are excluded, because system-upgrade-controller upgrades them. needs-restarting (yum-utils) reports a due reboot. False leaves packages as baked. | `bool` | `true` | no |
 | <a name="input_os_image_ami_id"></a> [os\_image\_ami\_id](#input\_os\_image\_ami\_id) | AMI ID of a kube-images build for the control-plane node(s). Set this or os\_image\_name. The image must have RKE2 baked in, and no check compares the AMI with what is baked in it. | `string` | `null` | no |
 | <a name="input_os_image_name"></a> [os\_image\_name](#input\_os\_image\_name) | AMI name of a kube-images build for the control-plane nodes. Set this or os\_image\_ami\_id, which wins if set. Accepts EC2 Name wildcards (*, ?); a pattern without the build date picks the newest match. | `string` | `null` | no |

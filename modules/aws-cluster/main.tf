@@ -115,10 +115,11 @@ locals {
     },
   ) : {}
 
-  # The metadata service guard refuses to render without awsRegion.
+  # The metadata service guard refuses to render without awsRegion. The volume sweep deletes only
+  # volumes that carry clusterId.
   platform_extra_helm_parameters = merge(
     var.platform_extra_helm_parameters,
-    { awsRegion = var.aws_region },
+    { awsRegion = var.aws_region, clusterId = terraform_data.volume_sweep.id },
     local.pod_identity_helm_parameters,
     local.autoscaling_enabled ? {
       clusterAutoscalerEnabled       = "true"
@@ -134,11 +135,15 @@ locals {
 # destroyed last: Terraform destroys a dependent before its dependency. It is passed to the
 # nodes rather than set as depends_on on the modules, which would defer every data source in
 # the modules to apply.
+#
+# AWS does not know the reclaim policy of a volume, and two clusters can share a name. So the
+# sweep takes only volumes with the tag kube-compute.io/delete-with-cluster and this resource's
+# own id, a UUID made once per cluster. kube-platform sets the tag on its StorageClass with
+# reclaimPolicy Delete. A volume without the tag stays.
 resource "terraform_data" "volume_sweep" {
   input = {
-    enabled      = var.orphan_volume_cleanup
-    cluster_name = var.cluster_name
-    region       = var.aws_region
+    enabled = var.orphan_volume_cleanup
+    region  = var.aws_region
   }
 
   # The switch is in `input`, not `count`: a count of 0 would destroy this resource, running the
@@ -150,7 +155,7 @@ resource "terraform_data" "volume_sweep" {
       set -u
       [ "${self.input.enabled}" = "true" ] || exit 0
       REGION="${self.input.region}"
-      OWNED="Name=tag:ClusterName,Values=${self.input.cluster_name}"
+      OWNED="Name=tag:kube-compute.io/delete-with-cluster,Values=${self.id}"
 
       volumes() {
         aws ec2 describe-volumes --region "$REGION" --filters "$OWNED" "Name=status,Values=$1" --query "$2" --output text
