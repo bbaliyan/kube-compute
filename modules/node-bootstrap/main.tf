@@ -316,33 +316,21 @@ locals {
     "",
   ])
 
-  # Where a server-init node looks for a live cluster before it starts etcd.
-  # Explicit addresses win; otherwise registration_address, as before.
-  rejoin_probe_addresses = (
-    length(var.rejoin_probe_addresses) > 0 ? var.rejoin_probe_addresses :
-    var.node_role == "server-init" && var.registration_address != null ? [var.registration_address] : []
-  )
-
-  # A joining server is a server-join node, or a server-init node that can find a live
-  # cluster at boot and become one.
-  can_rejoin    = local.is_init && length(local.rejoin_probe_addresses) > 0
-  joins_cluster = local.is_join || local.can_rejoin
-
   # The steps of the boot program, in the order they run. A step is in the program only
   # when it applies to this node. Every file in files/steps must be listed here, and
   # tests/boot_steps.tftest.hcl verifies that.
   boot_step_catalog = [
     { name = "prelude", file = "00-prelude.sh", enabled = true },
     { name = "skew-check", file = "01-skew-check.sh", enabled = local.is_server },
-    { name = "rejoin-probe", file = "10-rejoin-probe.sh", enabled = local.can_rejoin },
+    { name = "rejoin-probe", file = "10-rejoin-probe.sh", enabled = local.is_join && length(var.rejoin_probe_addresses) > 0 },
     { name = "node-config-server", file = "20-node-config-server.sh", enabled = local.is_server },
     { name = "node-config-agent", file = "20-node-config-agent.sh", enabled = local.is_agent },
     { name = "platform-clone", file = "30-platform-clone.sh", enabled = local.platform_clone_needed },
-    { name = "api-skew-check", file = "31-api-skew-check.sh", enabled = local.joins_cluster },
+    { name = "api-skew-check", file = "31-api-skew-check.sh", enabled = local.is_join },
     { name = "genesis-cilium-manifest", file = "40-genesis-cilium-manifest.sh", enabled = local.render_cilium },
     { name = "genesis-extra-manifests", file = "41-genesis-extra-manifests.sh", enabled = local.is_init && length(var.extra_server_manifests) > 0 },
     { name = "start-server-init", file = "50-start-server-init.sh", enabled = local.is_init },
-    { name = "start-server-join", file = "51-start-server-join.sh", enabled = local.joins_cluster },
+    { name = "start-server-join", file = "51-start-server-join.sh", enabled = local.is_join },
     { name = "start-agent", file = "52-start-agent.sh", enabled = local.is_agent },
     { name = "wait-ready-server", file = "60-wait-ready-server.sh", enabled = local.is_server },
     { name = "wait-ready-agent", file = "61-wait-ready-agent.sh", enabled = local.is_agent },
@@ -378,7 +366,7 @@ locals {
     REGISTRATION_ADDRESS = var.registration_address != null ? var.registration_address : ""
     # Space-separated because the program word-splits it. Addresses are IPs or
     # FQDNs, so none can contain one.
-    REJOIN_PROBE_ADDRESSES  = join(" ", local.rejoin_probe_addresses)
+    REJOIN_PROBE_ADDRESSES  = join(" ", var.rejoin_probe_addresses)
     PLATFORM_REPO_URL       = local.boot_platform_repo_url
     PLATFORM_REVISION       = local.boot_platform_revision
     PLATFORM_REQUIRED_FILES = join(" ", local.platform_required_files)
@@ -386,7 +374,7 @@ locals {
     WORKLOADS_APP_ENABLED   = local.workloads_app_enabled ? "1" : "0"
     # Empty when no CA is set.
     TRUSTED_CA_FILE = local.trusted_ca_present ? local.trusted_ca_path : ""
-    }, var.service_account_keys_s3 == null ? {} : {
+    }, !local.is_init || var.service_account_keys_s3 == null ? {} : {
     # Only with the publish step, so a node without it renders the same file as before.
     SERVICE_ACCOUNT_ISSUER_URL  = coalesce(var.service_account_issuer_url, "")
     SERVICE_ACCOUNT_KEYS_BUCKET = var.service_account_keys_s3.bucket

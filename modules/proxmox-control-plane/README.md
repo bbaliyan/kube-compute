@@ -36,17 +36,15 @@ time, and wait until the server is ready before the next one:
 
 ## Replacing the first control-plane node
 
-On a multi-node cluster, the first node looks for a live cluster at boot, before it starts etcd. If a peer answers, a replaced first node joins through it instead of starting a new etcd cluster.
+On a multi-node cluster, a replaced first node looks for a live peer at boot and joins through it. It never starts a new etcd cluster. Only the first apply does that. See "Start or join" in the `node-bootstrap` README.
 
 The first node probes the cluster name `api.<cluster>.<domain>`. It resolves the name, skips its own IP, and probes each IP that remains.
 
-This matches the AWS modules, where the first node probes `registration_address`.
+This matches the AWS modules, where a replaced first node probes `registration_address`.
 
-The first node repeats the probe for about 60 seconds. A slow DNS answer or a booting peer then does not hide the live cluster. The node writes the IP that answered into its join address, not the name.
+The first node repeats the probe for 5 minutes. A slow DNS answer or a booting peer then does not hide the live cluster. The node writes the IP that answered into its join address, not the name. A new cluster has no live peer, so the first apply does not probe and does not wait.
 
-The wait costs time on every fresh multi-node boot, not only on a replacement. A new cluster has no live peer, so the first node waits the full 60 seconds before it starts etcd. The wait is bounded. A pass can run past 60 seconds, because a stale IP costs up to 10 seconds and a resolver can time out. It cannot loop forever.
-
-If no peer answers, the first node starts a new cluster. This happens when you replace the first node while every peer is down. Replace the first node last, with every peer healthy.
+If no peer answers, the first node stops. It has already set the `genesis.` record to its own IP, so no other node can join until the first node is up. Replace the first node last, with every peer healthy.
 
 Any HTTPS service that answers at a probed IP can start a join attempt. A dead IP that the DHCP server hands to a different RKE2 cluster on the same network also answers. The join then loops on the token. There is no split brain, but the node does not form.
 
@@ -62,7 +60,7 @@ Inside `proxmox-cluster`, put `module.control_plane.` before each address below.
 
 > **Warning:** On a single-node cluster, a replaced node starts a new cluster. The cluster loses its data.
 
-> **Warning:** Replace the first node last, with every peer healthy. If every peer is down, a replaced first node starts a new cluster.
+> **Warning:** Replace the first node last, with every peer healthy. If every peer is down, a replaced first node stops.
 
 1. Set `proxmox_template_vm_id` to the new template.
 2. Run `tofu apply`. The plan must not replace a VM.

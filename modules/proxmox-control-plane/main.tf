@@ -1,5 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 locals {
+  # True only in the plan that creates the server token, and in the apply of that plan:
+  # plantimestamp() is the same in both. Every later plan renders the first server as a
+  # joining one, so a replaced first server must find its peers and cannot start a second
+  # cluster. A single node has no peer to join.
+  new_cluster    = try(random_password.server_token.keepers.created_at == plantimestamp(), false)
+  starts_cluster = var.control_plane_count == 1 || local.new_cluster
+
   # Naming convention only — node-pool computes the identical formula from its own
   # cluster_name to reference this module's ipset by name, with no Terraform
   # dependency between the two modules. This module owns the ipset resources;
@@ -22,14 +29,10 @@ locals {
   # A replaced genesis node must probe its peers, not registration_address: that address
   # resolves to genesis itself, and genesis rewrites the genesis DNS record to itself before the
   # probe runs, so the probe would never see the live cluster. A DHCP peer IP is unknown until the VM boots,
-  # so it probes cluster_fqdn when DNS registration publishes it: the node resolves the name
+  # so it probes cluster_fqdn, which DNS registration publishes: the node resolves the name
   # and skips its own IP. This is the same probe the AWS modules make of their registration
   # address.
-  genesis_rejoin_probe_addresses = (
-    var.control_plane_count == 1 ? [] :
-    # Safeguard: the VM precondition already requires a DNS server when count > 1.
-    local.dns_registration_enabled ? [local.cluster_fqdn] : []
-  )
+  genesis_rejoin_probe_addresses = local.starts_cluster ? [] : [local.cluster_fqdn]
 
   control_plane_taint = var.cluster_type == "dedicated_control_plane"
   # Cilium operator replica count isn't a per-cluster knob here: kube-images bakes the
@@ -73,6 +76,14 @@ locals {
 resource "random_password" "server_token" {
   length  = 48
   special = false
+
+  # The token is the identity of the cluster, so its age is the age of the cluster. See
+  # new_cluster. A token from an earlier release has no keepers and keeps none.
+  keepers = { created_at = plantimestamp() }
+
+  lifecycle {
+    ignore_changes = [keepers]
+  }
 }
 
 resource "random_password" "agent_token" {
@@ -107,7 +118,7 @@ resource "proxmox_virtual_environment_file" "vendor_data" {
   }
 }
 
-# Key "0" is genesis (server-init); every other key joins it (server-join). The
+# Key "0" is genesis (server-init), until it is replaced; every other key joins it. The
 # GitOps, manifest and DNS self-registration inputs reach genesis only. A joining
 # node gets each input's node-bootstrap default, so its render is the same as when
 # it had a module call of its own.
@@ -115,7 +126,7 @@ resource "proxmox_virtual_environment_file" "vendor_data" {
 # node-bootstrap is a pure plan-time render, so there is no run to order against.
 # The node orders itself: genesis publishes its dns-self-register record early in
 # first boot, and a sibling that resolves registration_address before that lands is
-# absorbed by bootstrap.sh's join-race retry loop, like RKE2's own join retries.
+# absorbed by RKE2's own join retries.
 module "boot_steps" {
   for_each = { for i in range(var.control_plane_count) : tostring(i) => i }
 
@@ -147,7 +158,7 @@ module "node_bootstrap" {
   node_fqdn_label                 = "cp-${each.key}"
   cluster_fqdn                    = local.cluster_fqdn
   cluster_fqdn_suffix             = local.fqdn_suffix
-  node_role                       = each.key == "0" ? "server-init" : "server-join"
+  node_role                       = each.key == "0" && local.starts_cluster ? "server-init" : "server-join"
   control_plane_taint             = local.control_plane_taint
   cluster_token                   = random_password.server_token.result
   cluster_agent_token             = random_password.agent_token.result

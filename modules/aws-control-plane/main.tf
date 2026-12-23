@@ -5,6 +5,14 @@
 resource "random_password" "server_token" {
   length  = 48
   special = false
+
+  # The token is the identity of the cluster, so its age is the age of the cluster. See
+  # new_cluster. A token from an earlier release has no keepers and keeps none.
+  keepers = { created_at = plantimestamp() }
+
+  lifecycle {
+    ignore_changes = [keepers]
+  }
 }
 
 resource "random_password" "agent_token" {
@@ -13,6 +21,13 @@ resource "random_password" "agent_token" {
 }
 
 locals {
+  # True only in the plan that creates the server token, and in the apply of that plan:
+  # plantimestamp() is the same in both. Every later plan renders the first server as a
+  # joining one, so a replaced first server must find its peers and cannot start a second
+  # cluster. A single node has no peer to join.
+  new_cluster    = try(random_password.server_token.keepers.created_at == plantimestamp(), false)
+  starts_cluster = var.control_plane_count == 1 || local.new_cluster
+
   # node-bootstrap renders each node's whole user data.
   combined_user_data = { for k, m in module.node_bootstrap : k => m.cloud_init_user_data }
 
@@ -208,14 +223,14 @@ resource "aws_vpc_security_group_egress_rule" "cluster_all" {
   tags              = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cluster-egress-all" })
 }
 
-# Key "0" is genesis (server-init); every other key joins it (server-join). The
+# Key "0" is genesis (server-init), until it is replaced; every other key joins it. The
 # GitOps inputs reach genesis only: the platform bootstrap runs on the first server.
 # A joining node gets each input's node-bootstrap default, so its render is the
 # same as when it had a module call of its own.
 #
 # node-bootstrap renders at plan time and runs nothing, so a joining node that
-# boots before genesis is ready relies on RKE2's own join retry. Ordering among
-# the joining nodes (one etcd learner at a time) is handled by bootstrap.sh.
+# boots before genesis is ready relies on RKE2's own join retry. RKE2 also orders
+# the joining nodes (one etcd learner at a time).
 module "boot_steps" {
   source = "../aws-boot-steps"
 
@@ -233,11 +248,12 @@ module "node_bootstrap" {
   node_fqdn_label                 = "cp-${each.value + 1}"
   cluster_fqdn                    = local.cluster_fqdn
   cluster_fqdn_suffix             = local.fqdn_suffix
-  node_role                       = each.key == "0" ? "server-init" : "server-join"
+  node_role                       = each.key == "0" && local.starts_cluster ? "server-init" : "server-join"
   control_plane_taint             = local.control_plane_taint
   cluster_token                   = random_password.server_token.result
   cluster_agent_token             = random_password.agent_token.result
-  registration_address            = local.registration_address
+  registration_address            = each.key == "0" && local.starts_cluster ? null : local.registration_address
+  rejoin_probe_addresses          = each.key == "0" && !local.starts_cluster ? [local.registration_address] : []
   extra_tls_sans                  = [for v in [local.registration_address, local.wildcard_name] : v if v != null]
   trusted_ca_pem                  = var.trusted_ca_pem
   trusted_ca_in_image             = var.trusted_ca_in_image

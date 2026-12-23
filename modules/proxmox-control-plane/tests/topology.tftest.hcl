@@ -145,28 +145,7 @@ run "joiners_use_the_genesis_name_and_never_probe" {
         if f.path == "/opt/kube-compute/node.env"
       ])
     ])
-    error_message = "only genesis probes for a live cluster; the other control-plane nodes always join"
-  }
-}
-
-run "ha_genesis_probes_the_cluster_name" {
-  command = apply
-  variables {
-    control_plane_count  = 3
-    cluster_domain       = "example.com"
-    cluster_network_cidr = "192.168.1.0/24"
-    dns_server_address   = "192.168.1.53"
-    tsig_key_name        = "kube-compute"
-    tsig_key_secret      = "ZmFrZXNlY3JldA=="
-  }
-
-  assert {
-    condition = anytrue([
-      for f in yamldecode(proxmox_virtual_environment_file.node_init["0"].source_raw[0].data).write_files :
-      strcontains(base64decode(f.content), "REJOIN_PROBE_ADDRESSES='api.example.example.com'") && strcontains(base64decode(f.content), "REGISTRATION_ADDRESS=''")
-      if f.path == "/opt/kube-compute/node.env"
-    ])
-    error_message = "with DNS registration, genesis must probe the cluster name so a replaced first node finds its peers"
+    error_message = "only a replaced first server probes for a live cluster; the other control-plane nodes join their registration address"
   }
 }
 
@@ -191,9 +170,7 @@ run "single_node_with_dns_has_no_probe_address" {
   }
 }
 
-# The empty probe list for a multi-node cluster is only a safeguard in main.tf: this
-# precondition already stops a multi-node cluster with no DNS server, so a genesis
-# with no probe address cannot ship.
+# Without a DNS server nothing publishes the name that a replaced first node probes.
 run "multi_node_without_dns_server_is_rejected" {
   command = plan
   variables {
@@ -219,14 +196,6 @@ run "five_node_control_plane_creates_five_vms" {
   assert {
     condition     = length(proxmox_virtual_environment_vm.control_plane) == 5
     error_message = "control_plane_count = 5 must create exactly 5 control-plane VMs"
-  }
-  assert {
-    condition = anytrue([
-      for f in yamldecode(proxmox_virtual_environment_file.node_init["0"].source_raw[0].data).write_files :
-      strcontains(base64decode(f.content), "REJOIN_PROBE_ADDRESSES='api.example.example.com'")
-      if f.path == "/opt/kube-compute/node.env"
-    ])
-    error_message = "a five-node genesis must probe the cluster name so a replaced first node finds its peers"
   }
 }
 

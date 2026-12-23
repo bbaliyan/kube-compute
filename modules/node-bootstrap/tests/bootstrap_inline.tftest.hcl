@@ -11,12 +11,25 @@ variables {
   cluster_agent_token = "SUPERSECRETAGENT456"
 }
 
-run "no_step_has_a_heredoc" {
+run "no_joining_step_has_a_heredoc" {
+  command = plan
+
+  variables {
+    node_role              = "server-join"
+    rejoin_probe_addresses = ["10.0.0.9"]
+  }
+
+  assert {
+    condition     = strcontains(local.bootstrap_program, "JOIN_TARGET=\"\"") && !strcontains(local.bootstrap_program, "<<")
+    error_message = "a step must use no heredoc, and the scan must see the rejoin probe"
+  }
+}
+
+run "no_genesis_step_has_a_heredoc" {
   command = plan
 
   variables {
     gitops_platform_repo_url = "https://example.test/platform.git"
-    rejoin_probe_addresses   = ["10.0.0.9"]
   }
 
   assert {
@@ -24,8 +37,8 @@ run "no_step_has_a_heredoc" {
     error_message = "a step must use no heredoc: the comment strip would remove a body line that starts with '#', and a file that cloud-init writes is the declarative way"
   }
   assert {
-    condition     = length(local.boot_steps_enabled) > 10
-    error_message = "the scan must see the steps of a genesis node that can rejoin, or it checks nothing"
+    condition     = length(local.boot_steps_enabled) >= 10
+    error_message = "the scan must see the steps of a genesis node, or it checks nothing"
   }
 }
 

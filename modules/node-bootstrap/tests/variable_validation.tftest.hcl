@@ -187,3 +187,29 @@ run "worker_with_both_agent_token_forms_is_rejected" {
 
   expect_failures = [var.agent_token_ssm]
 }
+
+run "server_init_rejects_a_registration_address" {
+  command = plan
+  variables {
+    node_role            = "server-init"
+    registration_address = "10.0.0.10"
+  }
+  expect_failures = [var.registration_address]
+}
+
+run "server_init_rejects_probe_addresses" {
+  command = plan
+  variables {
+    node_role              = "server-init"
+    rejoin_probe_addresses = ["10.0.0.10"]
+  }
+  expect_failures = [var.rejoin_probe_addresses]
+}
+
+run "server_join_without_an_address_is_rejected" {
+  command = plan
+  variables {
+    node_role = "server-join"
+  }
+  expect_failures = [var.registration_address]
+}

@@ -52,7 +52,7 @@ run "genesis_node_steps" {
   }
 }
 
-run "genesis_node_that_can_rejoin_and_has_every_option" {
+run "genesis_node_with_every_option" {
   command = plan
 
   variables {
@@ -60,7 +60,6 @@ run "genesis_node_that_can_rejoin_and_has_every_option" {
     cluster_token            = "tok"
     cluster_agent_token      = "agenttok"
     gitops_platform_repo_url = "https://example.test/platform.git"
-    registration_address     = "api.test.example"
     trusted_ca_pem           = "-----BEGIN CERTIFICATE-----\nZHVtbXk=\n-----END CERTIFICATE-----\n"
     graceful_shutdown        = {}
     extra_server_manifests   = { "one.yaml" = "kind: ConfigMap\n" }
@@ -75,21 +74,58 @@ run "genesis_node_that_can_rejoin_and_has_every_option" {
       "graceful-shutdown",
       "prelude",
       "skew-check",
-      "rejoin-probe",
       "node-config-server",
       "platform-clone",
-      "api-skew-check",
       "genesis-cilium-manifest",
       "genesis-extra-manifests",
       "start-server-init",
-      "start-server-join",
       "wait-ready-server",
       "genesis-cilium-handoff",
       "genesis-argocd",
       "finish",
       "os-auto-updates",
     ]
-    error_message = "a genesis node that can rejoin, with every option, must run exactly these steps"
+    error_message = "a genesis node, with every option, must run exactly these steps"
+  }
+}
+
+# The provider modules pass the genesis inputs to a replaced first server too.
+run "replaced_first_server_steps" {
+  command = plan
+
+  variables {
+    node_role                  = "server-join"
+    cluster_token              = "tok"
+    service_account_issuer_url = "https://issuer.example.test"
+    gitops_platform_repo_url   = "https://example.test/platform.git"
+    rejoin_probe_addresses     = ["api.test.example"]
+    extra_server_manifests     = { "one.yaml" = "kind: ConfigMap\n" }
+    service_account_keys_s3    = { bucket = "keys", region = "eu-west-1" }
+  }
+
+  assert {
+    condition = output.boot_steps == [
+      "kubelet-reserved",
+      "graceful-shutdown",
+      "prelude",
+      "skew-check",
+      "rejoin-probe",
+      "node-config-server",
+      "api-skew-check",
+      "start-server-join",
+      "wait-ready-server",
+      "finish",
+      "os-auto-updates",
+    ]
+    error_message = "a replaced first server must look for a peer, and run no step that starts a cluster"
+  }
+  assert {
+    condition     = !strcontains(local.node_env, "SERVICE_ACCOUNT_") && !strcontains(local.rke2_config, "server:")
+    error_message = "a replaced first server publishes no keys, and takes its join address from the probe"
+  }
+  assert {
+    condition     = strcontains(local.bootstrap_program, "$REJOIN_PROBE_ADDRESSES") && strcontains(local.bootstrap_program, "$REGISTRATION_ADDRESS")
+    error_message = "the program of a joining server must read the two addresses that only it uses"
   }
 }
 
@@ -151,8 +187,9 @@ run "a_server_program_has_no_agent_logic" {
   command = plan
 
   variables {
-    node_role     = "server-join"
-    cluster_token = "tok"
+    node_role            = "server-join"
+    registration_address = "api.test.example"
+    cluster_token        = "tok"
   }
 
   assert {
