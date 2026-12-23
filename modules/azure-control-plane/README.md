@@ -15,6 +15,6 @@ Follow the pattern of `aws-control-plane` and `proxmox-control-plane`:
   Use no execution engine and no inbound connection to the node.
 - Deliver the agent join token with Azure Key Vault and a Managed Identity. This is the
   Azure equivalent of the AWS SSM `SecureString`.
-- Register the control plane behind an internal Standard `azurerm_lb` on port 6443.
+- Register the control plane behind an internal Standard `azurerm_lb` on ports 6443 and 9345.
 
 Do not start this work until AWS and Proxmox are validated against real infrastructure.

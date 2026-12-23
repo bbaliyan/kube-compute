@@ -74,7 +74,7 @@ tables). You plug in existing networking, or it falls back to the account's defa
 
 - **`control_plane_count`** — `1` (default), `3`, or `5`. `2` and `4` are rejected (no
   fault-tolerance benefit, split-brain risk). `3`/`5` place one control-plane node per
-  availability zone behind an internal NLB on 6443. They require `control_plane_subnets`,
+  availability zone behind an internal NLB on 6443 and 9345. They require `control_plane_subnets`,
   a map of AZ -> subnet id spanning at least 3 distinct AZs. Fewer than 3 AZs fails the
   plan with a clear error. `registration_address` becomes the NLB's DNS name. The first
   control-plane node probes that address at boot. If it is reachable, the node joins the
@@ -184,8 +184,15 @@ self-referencing all-protocol rule already covers the CNI traffic.
 Only relevant once `control_plane_count > 1` — a single control-plane node has no registration
 endpoint at all.
 
-- **`loadbalancer`** (default) — an internal NLB across all control-plane nodes on
-  6443.
+- **`loadbalancer`** (default) — an internal NLB across all control-plane nodes. It
+  listens on two ports: 6443 for the Kubernetes API and 9345 for nodes that join. The NLB
+  has its own security group. Cluster members reach both ports. `allowed_ingress_cidrs`
+  reaches 6443 only, and only while `ingress_ports` holds 6443. The API server sees the
+  NLB as the source of this traffic, not the client's own IP.
+
+  An NLB from a release without port 9345 has no security group, and AWS cannot add the
+  first one later. So the upgrade replaces the NLB and its DNS name. Existing nodes keep the
+  old name in their join address and API certificate. Rebuild the cluster.
 - **`dns`** — one Route53 A record per control-plane node under a shared name
   (`cp.<cluster_name>.<cluster_domain>`), with multivalue-answer routing. Each record is
   backed by a `CLOUDWATCH_METRIC` health check on that instance's own EC2 status-check
@@ -193,7 +200,8 @@ endpoint at all.
   alarm is the bridge. Requires `cluster_domain` and a resolvable hosted zone. Cheaper
   than an NLB; failover is TTL-bound (`ttl = 10`), not instant.
 - **`static`** — creates no load balancer or DNS record; `static_registration_address`
-  is used verbatim. For a consumer that already runs its own front end.
+  is used verbatim. For a consumer that already runs its own front end. It must forward
+  6443 and 9345 to every control-plane node.
 
 ## Input notes
 

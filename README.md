@@ -68,10 +68,10 @@ Joining nodes use a stable `registration_address`. The providers differ in where
 
 The address comes from the provider:
 
-- **AWS** — an internal Network Load Balancer on port 6443; `registration_address` is
-  its DNS name.
+- **AWS** — an internal Network Load Balancer on port 6443 (Kubernetes API) and port 9345
+  (join); `registration_address` is its DNS name.
 - **Azure** — not implemented (see `modules/azure-control-plane`'s README); an internal
-  Standard `azurerm_lb` on port 6443 is the intended design.
+  Standard `azurerm_lb` on ports 6443 and 9345 is the intended design.
 - **Proxmox** — no managed load-balancer primitive, so joining control-plane nodes dial
   the `genesis.<cluster>.<cluster_domain>` DNS name (`registration_address`). DNS is
   required for more than one control-plane node, so set `cluster_domain` and
