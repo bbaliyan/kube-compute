@@ -220,6 +220,7 @@ module "control_plane" {
   graceful_shutdown                 = var.graceful_shutdown
   os_auto_updates                   = var.os_auto_updates
   node_name_template                = var.control_plane_node_name_template
+  etcd_snapshot_s3                  = var.etcd_snapshot_s3
 
   imds_hop_limit        = local.imds_hop_limit
   attach_ebs_csi_policy = !var.pod_identity_enabled

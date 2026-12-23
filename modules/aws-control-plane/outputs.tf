@@ -96,6 +96,12 @@ output "cluster_security_group_id" {
   value       = aws_security_group.cluster.id
 }
 
+output "cluster_token" {
+  description = "Shared secret that joins a server to the cluster (the RKE2 token). It also decrypts etcd snapshots, so a restore on a new host needs it. Workers use the agent token instead."
+  value       = random_password.server_token.result
+  sensitive   = true
+}
+
 output "agent_token_ssm_parameter" {
   description = "SSM Parameter Store name (SecureString) holding the agent join token. An aws-node-pool unit's workers fetch it at boot via their own instance IAM role — never embedded in user_data."
   value       = aws_ssm_parameter.agent_token.name

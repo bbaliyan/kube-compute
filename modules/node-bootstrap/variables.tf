@@ -319,3 +319,51 @@ variable "service_account_keys_s3" {
     error_message = "service_account_keys_s3 needs service_account_issuer_url."
   }
 }
+
+variable "etcd_snapshot_s3" {
+  description = "Copies the scheduled etcd snapshots of every server to one folder of an S3 bucket. folder defaults to cluster_name. endpoint is host or host:port of an S3-compatible store. retention counts the snapshots of all servers together. Null keeps snapshots on the server disks only. Servers only."
+  type = object({
+    bucket    = string
+    folder    = optional(string)
+    region    = optional(string)
+    endpoint  = optional(string)
+    schedule  = optional(string, "0 */12 * * *")
+    retention = optional(number, 30)
+  })
+  default = null
+
+  validation {
+    condition     = var.etcd_snapshot_s3 == null || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.etcd_snapshot_s3.bucket))
+    error_message = "etcd_snapshot_s3.bucket must be a bucket name, not a URL or an ARN."
+  }
+
+  validation {
+    condition     = try(var.etcd_snapshot_s3.folder, null) == null || can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", var.etcd_snapshot_s3.folder))
+    error_message = "etcd_snapshot_s3.folder must hold only letters, digits, '.', '_', '-' and '/', and must not start or end with '/'."
+  }
+
+  validation {
+    condition     = try(var.etcd_snapshot_s3.endpoint, null) == null || can(regex("^[A-Za-z0-9.-]+(:[0-9]+)?$", var.etcd_snapshot_s3.endpoint))
+    error_message = "etcd_snapshot_s3.endpoint must be host or host:port, with no scheme and no path. RKE2 always uses HTTPS."
+  }
+
+  validation {
+    condition     = var.etcd_snapshot_s3 == null || try(var.etcd_snapshot_s3.retention >= 1 && floor(var.etcd_snapshot_s3.retention) == var.etcd_snapshot_s3.retention, false)
+    error_message = "etcd_snapshot_s3.retention must be a whole number of 1 or more."
+  }
+}
+
+variable "etcd_snapshot_s3_credentials" {
+  description = "Key pair for etcd_snapshot_s3. Null lets RKE2 use the instance role of the node. Sensitive: written to a 0600 file in /etc/rancher/rke2/config.yaml.d."
+  type = object({
+    access_key = string
+    secret_key = string
+  })
+  default   = null
+  sensitive = true
+
+  validation {
+    condition     = var.etcd_snapshot_s3_credentials == null || var.etcd_snapshot_s3 != null
+    error_message = "etcd_snapshot_s3_credentials needs etcd_snapshot_s3."
+  }
+}

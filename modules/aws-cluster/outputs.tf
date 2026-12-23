@@ -80,6 +80,12 @@ output "cluster_security_group_id" {
   value       = module.control_plane.cluster_security_group_id
 }
 
+output "cluster_token" {
+  description = "Shared secret that joins a server to the cluster (the RKE2 token). It also decrypts etcd snapshots, so a restore on a new host needs it. Workers use the agent token instead."
+  value       = module.control_plane.cluster_token
+  sensitive   = true
+}
+
 output "agent_token_ssm_parameter" {
   description = "SSM Parameter Store name (SecureString) holding the agent join token."
   value       = module.control_plane.agent_token_ssm_parameter
