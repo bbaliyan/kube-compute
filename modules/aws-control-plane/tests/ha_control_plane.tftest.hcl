@@ -190,6 +190,10 @@ run "load_balancer_serves_every_port_the_nodes_join_on" {
     ])
     error_message = "every control-plane node must be a target on both ports"
   }
+  assert {
+    condition     = aws_lb.control_plane[0].enable_cross_zone_load_balancing == true
+    error_message = "cross-zone load balancing must be on: without it, one unhealthy port on a zone's only server takes that zone out of DNS for both ports"
+  }
 }
 
 run "load_balancer_security_group_admits_nodes_and_clients" {

@@ -189,6 +189,10 @@ endpoint at all.
   has its own security group. Cluster members reach both ports. `allowed_ingress_cidrs`
   reaches 6443 only, and only while `ingress_ports` holds 6443. The API server sees the
   NLB as the source of this traffic, not the client's own IP.
+
+  An NLB from a release without port 9345 has no security group, and AWS cannot add the
+  first one later. So the upgrade replaces the NLB and its DNS name. Existing nodes keep the
+  old name in their join address and API certificate. Rebuild the cluster.
 - **`dns`** — one Route53 A record per control-plane node under a shared name
   (`cp.<cluster_name>.<cluster_domain>`), with multivalue-answer routing. Each record is
   backed by a `CLOUDWATCH_METRIC` health check on that instance's own EC2 status-check

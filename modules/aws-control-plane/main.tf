@@ -271,7 +271,10 @@ resource "aws_lb" "control_plane" {
   load_balancer_type = "network"
   security_groups    = [aws_security_group.load_balancer[0].id]
   subnets            = distinct(local.control_plane_subnet_ids)
-  tags               = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cp" })
+  # AWS takes a zone out of DNS when one target group has no healthy target there. A zone can
+  # hold a single server, so without this a failed join port also hides that zone's healthy API.
+  enable_cross_zone_load_balancing = true
+  tags                             = merge(local.common_tags, { Name = "kube-compute-${var.cluster_name}-cp" })
 }
 
 resource "aws_lb_target_group" "control_plane" {
@@ -297,25 +300,28 @@ resource "aws_lb_target_group" "control_plane" {
 }
 
 resource "aws_lb_listener" "control_plane" {
-  for_each          = local.load_balancer_ports
+  for_each          = aws_lb_target_group.control_plane
   load_balancer_arn = aws_lb.control_plane[0].arn
-  port              = each.value
+  port              = each.value.port
   protocol          = "TCP"
 
   default_action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.control_plane[each.key].arn
+    target_group_arn = each.value.arn
   }
 }
 
 resource "aws_lb_target_group_attachment" "control_plane" {
   for_each = {
     for pair in setproduct(keys(local.load_balancer_ports), keys(aws_instance.control_plane)) :
-    "${pair[0]}-${pair[1]}" => { port_name = pair[0], node = pair[1] }
+    "${pair[0]}-${pair[1]}" => {
+      target_group = aws_lb_target_group.control_plane[pair[0]]
+      instance_id  = aws_instance.control_plane[pair[1]].id
+    }
   }
-  target_group_arn = aws_lb_target_group.control_plane[each.value.port_name].arn
-  target_id        = aws_instance.control_plane[each.value.node].id
-  port             = local.load_balancer_ports[each.value.port_name]
+  target_group_arn = each.value.target_group.arn
+  target_id        = each.value.instance_id
+  port             = each.value.target_group.port
 }
 
 # AWS cannot add the first security group to an existing NLB, so adding this one replaces it.
