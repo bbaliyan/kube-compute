@@ -15,6 +15,10 @@ run "keys_are_written_as_yaml_strings" {
     error_message = "cloud-init reads vendor data as cloud-config only after the #cloud-config line"
   }
   assert {
+    condition     = yamldecode(output.data).manual_cache_clean == true
+    error_message = "a new snippet must not make cloud-init run the first boot of a running node again"
+  }
+  assert {
     condition     = yamldecode(output.data).write_files[0].content == "[Journal]\nStorage=persistent\n"
     error_message = "the journal must be persistent"
   }

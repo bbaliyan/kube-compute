@@ -216,7 +216,7 @@ The module writes the `platform` Application at first boot. An existing cluster 
 
 This module renders the user data. Its callers decide what a change does to a node that already runs. Every input of this module is in the user data, so a change to any of them is a user data change. So is a module upgrade that changes the render.
 
-cloud-init reads the user data only at the first boot. A running node never applies a change to it.
+cloud-init applies the user data only at the first boot. A running node never applies a change to it. On AWS, the instance ID never changes, so cloud-init knows the node. On Proxmox, a new snippet changes the instance ID at the next cold start. There, the vendor data sets `manual_cache_clean`, so cloud-init keeps the instance that it has. A Proxmox node made by an earlier release needs one command first. See "Protect a node that was made without `manual_cache_clean`" in the `proxmox-control-plane` README.
 
 The control-plane modules (`aws-control-plane`, `proxmox-control-plane`) and `aws-static-node` treat a change the same way on both providers: the node keeps running. On AWS, the instance keeps the user data it booted with. On Proxmox, the snippet on storage gets the new content, but the VM is not replaced.
 

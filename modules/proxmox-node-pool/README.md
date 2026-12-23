@@ -70,9 +70,11 @@ worker after `tofu apply` returns — tail `/var/log/kube-compute-bootstrap.log`
 node to watch it.
 
 Changing any of `node-bootstrap`'s inputs after a worker's first boot has no effect on
-that already-running worker. Cloud-init reads its user-data once, on first boot, and the
-rendered snippet is stable/reused rather than triggering a VM replacement. Day-2 config
-changes need a new worker (replace).
+that already-running worker. The snippet on storage gets the new content, and the VM is not
+replaced. cloud-init ignores the new content at later boots, because the vendor data sets
+`manual_cache_clean`. Day-2 config changes need a new worker (replace).
+
+> **Warning:** A worker made by an earlier release does not have this key. Before you apply a new version, follow "Protect a node that was made without `manual_cache_clean`" in the [`proxmox-control-plane` README](../proxmox-control-plane/README.md).
 
 ## Inputs and outputs
 
