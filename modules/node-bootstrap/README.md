@@ -117,6 +117,9 @@ state.
 A multi-node cluster needs this in two cases. The first apply failed before the first server
 was Ready, or all servers are lost.
 
+If the lost cluster has an etcd snapshot, do not use this procedure. A restore needs the old
+server token: see [etcd backup and restore](https://github.com/bbaliyan/kube-compute/blob/main/docs/etcd-backup-and-restore.md#restore-after-the-loss-of-all-servers).
+
 > **Warning:** The new cluster is empty. The etcd data of the old one is lost.
 
 1. Verify that no server of the old cluster runs etcd.
