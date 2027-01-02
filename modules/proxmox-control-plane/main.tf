@@ -174,6 +174,7 @@ module "node_bootstrap" {
   cluster_fqdn_suffix             = local.fqdn_suffix
   node_role                       = each.key == "0" && local.starts_cluster ? "server-init" : "server-join"
   control_plane_taint             = local.control_plane_taint
+  node_labels                     = var.extra_node_labels
   cluster_token                   = random_password.server_token.result
   cluster_agent_token             = random_password.agent_token.result
   registration_address            = each.key == "0" ? null : local.registration_address

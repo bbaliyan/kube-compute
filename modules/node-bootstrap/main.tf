@@ -414,7 +414,8 @@ locals {
       var.cluster_agent_token != null ? "agent-token: ${jsonencode(var.cluster_agent_token)}" : "",
       local.tls_san_section,
       local.server_static_block,
-      ], local.service_account_issuer_block == "" ? [] : [local.service_account_issuer_block], [
+    ], local.service_account_issuer_block == "" ? [] : [local.service_account_issuer_block],
+    local.node_label_block == "" ? [] : [local.node_label_block], [
       local.kubelet_resolv_conf_block,
       "",
   ]))

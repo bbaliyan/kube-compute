@@ -132,7 +132,7 @@ variable "registry_mirror_url" {
 }
 
 variable "node_labels" {
-  description = "Extra node-label: entries applied at rke2 install time, e.g. { \"topology.kubernetes.io/zone\" = \"eu-west-1a\" }. Only meaningful for node_role = worker."
+  description = "Extra node-label: entries applied at rke2 install time, e.g. { \"topology.kubernetes.io/zone\" = \"eu-west-1a\" }. Applies to every node_role."
   type        = map(string)
   default     = {}
 }
