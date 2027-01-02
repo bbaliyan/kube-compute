@@ -59,7 +59,83 @@ run "single_node_without_network_cidr_has_an_unmatched_ipset_member" {
   }
 
   assert {
-    condition     = proxmox_virtual_environment_firewall_ipset.cluster.cidr[0].name == "0.0.0.0/32"
-    error_message = "a single node with no cluster_network_cidr must give the ipset the 0.0.0.0/32 placeholder member, which matches no host"
+    condition     = join(",", [for c in proxmox_virtual_environment_firewall_ipset.cluster.cidr : c.name]) == "127.0.0.0/31"
+    error_message = "a single node with no cluster_network_cidr must give the ipset the 127.0.0.0/31 placeholder, whose packets the node drops and which Proxmox reads back unchanged"
+  }
+}
+
+run "a_network_is_the_one_member" {
+  command = plan
+  variables {
+    cluster_name           = "example"
+    proxmox_node           = "pve"
+    vm_cores               = 4
+    vm_memory_mb           = 8192
+    vm_disk_gb             = 50
+    cluster_network_cidr   = "192.168.1.0/24"
+    allowed_ingress_cidrs  = ["192.168.1.0/24"]
+    proxmox_template_vm_id = 9000
+  }
+
+  assert {
+    condition     = join(",", [for c in proxmox_virtual_environment_firewall_ipset.cluster.cidr : c.name]) == "192.168.1.0/24"
+    error_message = "cluster_network_cidr 192.168.1.0/24 must give the ipset the one member 192.168.1.0/24, the form Proxmox reads back"
+  }
+}
+
+run "a_single_ipv4_address_loses_its_prefix" {
+  command = plan
+  variables {
+    cluster_name           = "example"
+    proxmox_node           = "pve"
+    vm_cores               = 4
+    vm_memory_mb           = 8192
+    vm_disk_gb             = 50
+    cluster_network_cidr   = "192.168.1.10/32"
+    allowed_ingress_cidrs  = ["192.168.1.0/24"]
+    proxmox_template_vm_id = 9000
+  }
+
+  assert {
+    condition     = join(",", [for c in proxmox_virtual_environment_firewall_ipset.cluster.cidr : c.name]) == "192.168.1.10"
+    error_message = "cluster_network_cidr 192.168.1.10/32 must give the ipset the one member 192.168.1.10, the form Proxmox reads back"
+  }
+}
+
+run "a_single_ipv6_address_loses_its_prefix" {
+  command = plan
+  variables {
+    cluster_name           = "example"
+    proxmox_node           = "pve"
+    vm_cores               = 4
+    vm_memory_mb           = 8192
+    vm_disk_gb             = 50
+    cluster_network_cidr   = "fd00::10/128"
+    allowed_ingress_cidrs  = ["192.168.1.0/24"]
+    proxmox_template_vm_id = 9000
+  }
+
+  assert {
+    condition     = join(",", [for c in proxmox_virtual_environment_firewall_ipset.cluster.cidr : c.name]) == "fd00::10"
+    error_message = "cluster_network_cidr fd00::10/128 must give the ipset the one member fd00::10, the form Proxmox reads back"
+  }
+}
+
+run "an_ipv6_network_of_32_bits_keeps_its_prefix" {
+  command = plan
+  variables {
+    cluster_name           = "example"
+    proxmox_node           = "pve"
+    vm_cores               = 4
+    vm_memory_mb           = 8192
+    vm_disk_gb             = 50
+    cluster_network_cidr   = "fd00::/32"
+    allowed_ingress_cidrs  = ["192.168.1.0/24"]
+    proxmox_template_vm_id = 9000
+  }
+
+  assert {
+    condition     = join(",", [for c in proxmox_virtual_environment_firewall_ipset.cluster.cidr : c.name]) == "fd00::/32"
+    error_message = "cluster_network_cidr fd00::/32 must give the ipset the one member fd00::/32, the form Proxmox reads back"
   }
 }
