@@ -316,6 +316,12 @@ variable "node_name_template" {
   }
 }
 
+variable "extra_node_labels" {
+  description = "node-label: entries for every control-plane node, set when it first starts. Label a running node with kubectl. Of the kubernetes.io and k8s.io labels, kubelet may set only some, such as topology.kubernetes.io/zone; others, such as node-role.kubernetes.io/*, stop it starting."
+  type        = map(string)
+  default     = {}
+}
+
 variable "iscsi_initiator_prefix" {
   description = "Prefix of the fixed iSCSI initiator name, in the form iqn.<yyyy-mm>.<reversed domain>, for example iqn.2026-01.test.example. A node writes <prefix>:<cluster_name>-<node label>, so a target can allow-list it before a rebuild. Null keeps the OS name. The image needs iscsi-initiator-utils."
   type        = string

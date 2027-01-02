@@ -284,6 +284,12 @@ variable "tsig_key_secret" {
   sensitive   = true
 }
 
+variable "control_plane_extra_node_labels" {
+  description = "node-label: entries for every control-plane node; see extra_node_labels of proxmox-control-plane. Workers take node_pools' own extra_node_labels."
+  type        = map(string)
+  default     = {}
+}
+
 # ---- Worker pools (optional, merged into this same directory/state) ----
 variable "node_pools" {
   description = "Static worker pools joining this cluster, keyed by pool name (e.g. 'platform'), each created through proxmox-node-pool with the cluster's identity and join token. Workers are named <cluster_name>-<pool>-<n>. A null field takes the cluster's value. Empty (the default) creates none."
