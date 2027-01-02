@@ -110,8 +110,14 @@ resource "proxmox_virtual_environment_firewall_ipset" "cluster" {
   comment = "kube-compute ${var.cluster_name}: east-west traffic among cluster members (subnet-scoped — see module README)."
 
   cidr {
-    # Only a single-node cluster may leave cluster_network_cidr unset. Then nothing is a member.
-    name = coalesce(var.cluster_network_cidr, "0.0.0.0/32")
+    # Only a single-node cluster may leave cluster_network_cidr unset. The placeholder then
+    # admits nothing: the node's kernel drops packets from a 127.x source that arrive on its
+    # network. 0.0.0.0/31 would not do, as a Linux host on the LAN can send from 0.0.0.1.
+    # Do not drop the block instead: the provider then keeps the old members, so a removed
+    # cluster_network_cidr would stay admitted.
+    # Proxmox reads a single address back without its /32 or /128, so the set would be
+    # replaced on every plan: write such a value as Proxmox returns it.
+    name = replace(replace(coalesce(var.cluster_network_cidr, "127.0.0.0/31"), "/^([0-9.]+)/32$/", "$1"), "/^(.*:.*)/128$/", "$1")
   }
 }
 
